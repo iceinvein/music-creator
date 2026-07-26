@@ -1,0 +1,18 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.superpowers/
+node_modules/
+dist/
+coverage/
+*.log
+
+# Local models and generated media
+data/
+models/
+
+# Python inference environment
+.venv/
+__pycache__/
+*.py[cod]
