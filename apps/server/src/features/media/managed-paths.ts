@@ -58,6 +58,21 @@ export class ManagedPaths {
     return this.insideRoot("references", "normalised", `${sha256}.wav`);
   }
 
+  runtimeDirectory(runtimeId: string): string {
+    assertSafeSegment(runtimeId);
+    return this.insideRoot("runtime", runtimeId);
+  }
+
+  engineOutputDirectory(engineId: string): string {
+    assertSafeSegment(engineId);
+    return this.insideRoot("engine-output", engineId);
+  }
+
+  logFile(fileName: string): string {
+    assertSafeSegment(fileName);
+    return this.insideRoot("logs", fileName);
+  }
+
   trackDirectory(trackId: string): string {
     assertSafeSegment(trackId);
     return this.insideRoot("tracks", trackId);

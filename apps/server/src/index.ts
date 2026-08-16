@@ -5,6 +5,7 @@ import { createApp } from "./app";
 import { loadServerConfig } from "./config";
 import { createMediaTools } from "./features/media/ffmpeg";
 import { ManagedPaths } from "./features/media/managed-paths";
+import { LocalModelRuntime } from "./features/models/runtime";
 
 const config = loadServerConfig(Bun.env);
 mkdirSync(config.dataDirectory, { recursive: true });
@@ -12,13 +13,25 @@ const database = createDatabase(
   join(config.dataDirectory, "music-creator.sqlite"),
 );
 migrateDatabase(database);
+const paths = new ManagedPaths(config.dataDirectory);
+const modelRuntime = new LocalModelRuntime({
+  database,
+  paths,
+  commands: {
+    git: config.gitCommand,
+    uv: config.uvCommand,
+    ffmpeg: config.ffmpegCommand,
+    ffprobe: config.ffprobeCommand,
+  },
+});
 const app = createApp({
   database,
-  paths: new ManagedPaths(config.dataDirectory),
+  paths,
   media: createMediaTools({
     ffmpegCommand: config.ffmpegCommand,
     ffprobeCommand: config.ffprobeCommand,
   }),
+  modelRuntime,
 });
 
 const server = Bun.serve({
@@ -28,3 +41,15 @@ const server = Bun.serve({
 });
 
 console.log(`Music Creator API listening on ${server.url}`);
+
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  server.stop(false);
+  await modelRuntime.shutdown();
+  process.exit(0);
+}
+
+process.once("SIGINT", () => void shutdown());
+process.once("SIGTERM", () => void shutdown());

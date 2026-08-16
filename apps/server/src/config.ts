@@ -2,6 +2,8 @@ export interface ServerConfig {
   host: string;
   port: number;
   dataDirectory: string;
+  gitCommand: string;
+  uvCommand: string;
   ffmpegCommand: string;
   ffprobeCommand: string;
 }
@@ -22,6 +24,8 @@ export function loadServerConfig(
     host: env.MUSIC_CREATOR_HOST ?? "127.0.0.1",
     port,
     dataDirectory: env.MUSIC_CREATOR_DATA_DIR ?? "./data",
+    gitCommand: env.MUSIC_CREATOR_GIT_COMMAND ?? "git",
+    uvCommand: env.MUSIC_CREATOR_UV_COMMAND ?? "uv",
     ffmpegCommand: env.MUSIC_CREATOR_FFMPEG_COMMAND ?? "ffmpeg",
     ffprobeCommand: env.MUSIC_CREATOR_FFPROBE_COMMAND ?? "ffprobe",
   };

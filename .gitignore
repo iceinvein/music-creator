@@ -10,7 +10,7 @@ coverage/
 
 # Local models and generated media
 data/
-models/
+/models/
 
 # Python inference environment
 .venv/

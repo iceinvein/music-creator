@@ -1,0 +1,449 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "bun:test";
+import {
+  createDatabase,
+  migrateDatabase,
+  ModelInstallationRepository,
+} from "@music-creator/database";
+import { DomainError } from "@music-creator/domain";
+import { createApp } from "../src/app";
+import { FakeMusicEngine } from "../src/engine/fake-engine";
+import type { EngineHealth } from "../src/engine/music-engine";
+import type {
+  CommandInvocation,
+  CommandOutput,
+  CommandRunner,
+} from "../src/features/models/command-runner";
+import { ModelInstaller } from "../src/features/models/installer";
+import { ACE_STEP_MANIFEST } from "../src/features/models/manifest";
+import { LocalModelRuntime } from "../src/features/models/runtime";
+import type { ModelRuntime } from "../src/features/models/routes";
+import {
+  AceStepProcessManager,
+  type ManagedProcess,
+  type ProcessSpawner,
+} from "../src/features/models/process-manager";
+import { ManagedPaths } from "../src/features/media/managed-paths";
+
+const temporaryDirectories: string[] = [];
+
+function temporaryDirectory() {
+  const directory = mkdtempSync(join(tmpdir(), "music-creator-models-"));
+  temporaryDirectories.push(directory);
+  return directory;
+}
+
+class RecordingCommandRunner implements CommandRunner {
+  readonly commands: string[][] = [];
+  readonly availableCommands = new Set(["git", "uv", "ffmpeg", "ffprobe"]);
+  revision: string = ACE_STEP_MANIFEST.commit;
+
+  async isAvailable(command: string): Promise<boolean> {
+    return this.availableCommands.has(command);
+  }
+
+  async run(
+    invocation: CommandInvocation,
+    onOutput?: (output: CommandOutput) => void,
+  ) {
+    this.commands.push([invocation.command, ...invocation.arguments]);
+    onOutput?.({ stream: "stdout", line: `running ${invocation.command}` });
+    return {
+      exitCode: 0,
+      stdout: invocation.arguments.includes("rev-parse") ? this.revision : "",
+      stderr: "",
+    };
+  }
+}
+
+afterEach(() => {
+  for (const directory of temporaryDirectories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+describe("ACE-Step runtime manifest", () => {
+  it("pins the approved source, Python, MPS backend, and preferred models", () => {
+    expect(ACE_STEP_MANIFEST).toMatchObject({
+      repository: "https://github.com/ace-step/ACE-Step-1.5.git",
+      ref: "v0.1.8",
+      commit: "dce621408bee8c31b4fcf4811682eb9359e1bc94",
+      python: "3.12",
+      host: "127.0.0.1",
+      port: 8001,
+      device: "mps",
+      lmBackend: "pt",
+      modelId: "acestep-v15-xl-sft",
+      lmModelId: "acestep-5Hz-lm-4B",
+    });
+  });
+});
+
+describe("ModelInstaller", () => {
+  it("runs an exact shell-free install and verifies the pinned commit", async () => {
+    const root = temporaryDirectory();
+    const runner = new RecordingCommandRunner();
+    const installer = new ModelInstaller({
+      paths: new ManagedPaths(root),
+      runner,
+    });
+
+    const installation = await installer.installAceStep();
+    const installDirectory = join(root, "runtime", "ace-step-v0.1.8");
+
+    expect(runner.commands).toEqual([
+      [
+        "git",
+        "clone",
+        "--branch",
+        "v0.1.8",
+        "--depth",
+        "1",
+        ACE_STEP_MANIFEST.repository,
+        installDirectory,
+      ],
+      ["git", "-C", installDirectory, "rev-parse", "HEAD"],
+      ["uv", "sync", "--project", installDirectory, "--python", "3.12"],
+    ]);
+    expect(installation).toMatchObject({
+      engineId: "ace-step",
+      modelId: "acestep-v15-xl-sft",
+      status: "ready",
+      localPath: installDirectory,
+    });
+  });
+
+  it("reports named missing prerequisites before changing the runtime", async () => {
+    const runner = new RecordingCommandRunner();
+    runner.availableCommands.delete("uv");
+    runner.availableCommands.delete("ffmpeg");
+    const installer = new ModelInstaller({
+      paths: new ManagedPaths(temporaryDirectory()),
+      runner,
+    });
+
+    await expect(installer.installAceStep()).rejects.toMatchObject({
+      code: "PREREQUISITE_MISSING",
+      details: { missing: ["uv", "ffmpeg"] },
+    });
+    expect(runner.commands).toEqual([]);
+  });
+
+  it("refuses a source checkout that does not match the pinned commit", async () => {
+    const runner = new RecordingCommandRunner();
+    runner.revision = "0000000000000000000000000000000000000000";
+    const installer = new ModelInstaller({
+      paths: new ManagedPaths(temporaryDirectory()),
+      runner,
+    });
+
+    await expect(installer.installAceStep()).rejects.toMatchObject({
+      code: "MODEL_SOURCE_MISMATCH",
+    });
+    expect(runner.commands.at(-1)?.slice(0, 3)).toEqual([
+      "git",
+      "-C",
+      expect.any(String),
+    ]);
+  });
+
+  it("does not clone over an existing non-empty runtime directory", async () => {
+    const root = temporaryDirectory();
+    const installDirectory = join(root, "runtime", "ace-step-v0.1.8");
+    mkdirSync(installDirectory, { recursive: true });
+    await Bun.write(join(installDirectory, "pyproject.toml"), "[project]\n");
+    await Bun.write(join(installDirectory, "keep.txt"), "user data");
+    const runner = new RecordingCommandRunner();
+    const installer = new ModelInstaller({
+      paths: new ManagedPaths(root),
+      runner,
+    });
+
+    await installer.installAceStep();
+    expect(runner.commands.some((command) => command[1] === "clone")).toBe(false);
+    expect(await Bun.file(join(installDirectory, "keep.txt")).text()).toBe(
+      "user data",
+    );
+  });
+
+  it("stores bounded installation progress with the pinned manifest", async () => {
+    const sqlite = new Database(":memory:");
+    const database = createDatabase(sqlite);
+    migrateDatabase(database);
+    const repository = new ModelInstallationRepository(database);
+    const installer = new ModelInstaller({
+      paths: new ManagedPaths(temporaryDirectory()),
+      runner: new RecordingCommandRunner(),
+      repository,
+    });
+
+    await installer.installAceStep();
+
+    const installation = repository.get(
+      ACE_STEP_MANIFEST.engineId,
+      ACE_STEP_MANIFEST.modelId,
+    );
+    expect(installation?.installStatus).toBe("ready");
+    const stored = JSON.parse(installation?.manifestJson ?? "{}") as {
+      commit?: string;
+      progress?: Array<{ stage: string }>;
+    };
+    expect(stored.commit).toBe(ACE_STEP_MANIFEST.commit);
+    expect(stored.progress?.at(-1)?.stage).toBe("ready");
+    sqlite.close();
+  });
+});
+
+describe("AceStepProcessManager", () => {
+  it("starts only on loopback with the PyTorch MPS environment", async () => {
+    const root = temporaryDirectory();
+    const installDirectory = join(root, "runtime", "ace-step-v0.1.8");
+    mkdirSync(installDirectory, { recursive: true });
+    await Bun.write(join(installDirectory, "pyproject.toml"), "[project]\n");
+    const invocations: Array<{
+      command: string[];
+      environment: Record<string, string>;
+    }> = [];
+    let resolveExit: (code: number) => void = () => undefined;
+    const process: ManagedProcess = {
+      pid: 42,
+      exited: new Promise((resolve) => {
+        resolveExit = resolve;
+      }),
+      kill(signal) {
+        expect(signal).toBe("SIGTERM");
+        resolveExit(0);
+      },
+    };
+    const spawner: ProcessSpawner = async (invocation) => {
+      invocations.push({
+        command: [invocation.command, ...invocation.arguments],
+        environment: invocation.environment,
+      });
+      return process;
+    };
+    const healthResponses: EngineHealth[] = [
+      { status: "starting" },
+      { status: "ready", device: "mps", modelId: ACE_STEP_MANIFEST.modelId },
+    ];
+    let clock = 0;
+    const manager = new AceStepProcessManager({
+      paths: new ManagedPaths(root),
+      installDirectory,
+      spawner,
+      health: async () => healthResponses.shift() ?? { status: "ready" },
+      now: () => clock,
+      sleep: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    });
+
+    const starting = manager.start();
+    expect(manager.state).toBe("starting");
+    await expect(manager.start()).rejects.toMatchObject({
+      code: "ENGINE_ALREADY_RUNNING",
+    });
+    await expect(starting).resolves.toMatchObject({ status: "ready" });
+    expect(invocations[0]?.command).toEqual([
+      "uv",
+      "run",
+      "--project",
+      installDirectory,
+      "acestep-api",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8001",
+    ]);
+    expect(invocations[0]?.environment).toMatchObject({
+      ACESTEP_DEVICE: "mps",
+      ACESTEP_INIT_LLM: "true",
+      ACESTEP_LM_DEVICE: "mps",
+      ACESTEP_LM_BACKEND: "pt",
+      ACESTEP_CONFIG_PATH: "acestep-v15-xl-sft",
+      ACESTEP_LM_MODEL_PATH: "acestep-5Hz-lm-4B",
+      ACESTEP_TMPDIR: join(root, "engine-output", "ace-step"),
+    });
+    await manager.stop();
+    expect(manager.state).toBe("stopped");
+  });
+
+  it("force-kills only its child when graceful shutdown times out", async () => {
+    const root = temporaryDirectory();
+    const installDirectory = join(root, "runtime", "ace-step-v0.1.8");
+    mkdirSync(installDirectory, { recursive: true });
+    await Bun.write(join(installDirectory, "pyproject.toml"), "[project]\n");
+    const signals: string[] = [];
+    let clock = 0;
+    const manager = new AceStepProcessManager({
+      paths: new ManagedPaths(root),
+      installDirectory,
+      spawner: async () => ({
+        pid: 42,
+        exited: new Promise(() => undefined),
+        kill: (signal) => signals.push(signal),
+      }),
+      health: async () => ({ status: "ready" }),
+      now: () => clock,
+      sleep: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    });
+
+    await manager.start();
+    await manager.stop();
+
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(clock).toBe(5_000);
+  });
+
+  it("maps concurrent install and benchmark failures to conflict responses", async () => {
+    const sqlite = new Database(":memory:");
+    const database = createDatabase(sqlite);
+    migrateDatabase(database);
+    const runtime = {
+      setup: async () => ({
+        prerequisites: [],
+        engine: "stopped" as const,
+        mpsAvailable: true,
+        freeDiskBytes: 1,
+      }),
+      install: async () => {
+        throw new DomainError(
+          "MODEL_INSTALL_ALREADY_RUNNING",
+          "Installation is running.",
+        );
+      },
+      start: async () => ({ status: "ready" as const }),
+      benchmark: async () => {
+        throw new DomainError(
+          "BENCHMARK_ALREADY_RUNNING",
+          "Benchmark is running.",
+        );
+      },
+    } satisfies ModelRuntime;
+    const app = createApp({ database, modelRuntime: runtime });
+
+    expect(
+      await app.request("/api/setup/models/ace-step/install", {
+        method: "POST",
+      }),
+    ).toMatchObject({ status: 409 });
+    expect(
+      await app.request("/api/setup/benchmark", { method: "POST" }),
+    ).toMatchObject({ status: 409 });
+    sqlite.close();
+  });
+});
+
+describe("LocalModelRuntime", () => {
+  it("rejects a second benchmark before the first health check completes", async () => {
+    const root = temporaryDirectory();
+    const sqlite = new Database(":memory:");
+    const database = createDatabase(sqlite);
+    migrateDatabase(database);
+    let clock = 0;
+    const runtime = new LocalModelRuntime({
+      database,
+      paths: new ManagedPaths(root),
+      engine: new FakeMusicEngine({
+        outputDirectory: join(root, "engine-output", "ace-step"),
+        pollsBeforeCompletion: 1,
+      }),
+      now: () => clock,
+      sleep: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    });
+
+    const running = runtime.benchmark();
+    await expect(runtime.benchmark()).rejects.toMatchObject({
+      code: "BENCHMARK_ALREADY_RUNNING",
+    });
+    await expect(running).resolves.toMatchObject({
+      modelId: ACE_STEP_MANIFEST.modelId,
+      audioSeconds: 10,
+    });
+    sqlite.close();
+  });
+});
+
+describe("setup RPC routes", () => {
+  it("exposes setup, install, start, and benchmark through the Hono app", async () => {
+    const sqlite = new Database(":memory:");
+    const database = createDatabase(sqlite);
+    migrateDatabase(database);
+    const calls: string[] = [];
+    const runtime: ModelRuntime = {
+      async setup() {
+        calls.push("setup");
+        return {
+          prerequisites: [
+            { name: "git", status: "ready" },
+            { name: "uv", status: "missing" },
+            { name: "ffmpeg", status: "missing" },
+            { name: "ffprobe", status: "missing" },
+          ],
+          engine: "not_installed",
+          mpsAvailable: true,
+          freeDiskBytes: 1_000_000,
+        };
+      },
+      async install(modelId) {
+        calls.push(`install:${modelId}`);
+        return {
+          engineId: "ace-step",
+          modelId: ACE_STEP_MANIFEST.modelId,
+          status: "ready",
+          localPath: "/managed/runtime",
+          bytesOnDisk: 100,
+        };
+      },
+      async start(modelId) {
+        calls.push(`start:${modelId}`);
+        return { status: "ready", device: "mps" };
+      },
+      async benchmark() {
+        calls.push("benchmark");
+        return {
+          modelId: ACE_STEP_MANIFEST.modelId,
+          audioSeconds: 10,
+          elapsedSeconds: 2,
+          realtimeFactor: 5,
+        };
+      },
+    };
+    const app = createApp({ database, modelRuntime: runtime });
+
+    expect((await app.request("/api/setup")).status).toBe(200);
+    expect(
+      (
+        await app.request("/api/setup/models/ace-step/install", {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request("/api/setup/models/ace-step/start", {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request("/api/setup/benchmark", { method: "POST" })
+      ).status,
+    ).toBe(200);
+    expect(calls).toEqual([
+      "setup",
+      "install:ace-step",
+      "start:ace-step",
+      "benchmark",
+    ]);
+    sqlite.close();
+  });
+});
