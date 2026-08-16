@@ -1,7 +1,9 @@
-import { ArrowUp, AudioLines, SlidersHorizontal } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AudioLines } from "lucide-react";
+import { useParams } from "react-router";
+import { GenerationComposer } from "@/features/generation/generation-composer";
 
 export function ChatPage() {
+  const { conversationId } = useParams<{ conversationId: string }>();
   return (
     <div className="chat-page">
       <header className="page-header page-header--chat">
@@ -23,28 +25,9 @@ export function ChatPage() {
         <p>Describe a track or add a sample to begin.</p>
       </section>
 
-      <form className="composer" onSubmit={(event) => event.preventDefault()}>
-        <label htmlFor="track-prompt" className="sr-only">
-          Describe your track
-        </label>
-        <textarea
-          id="track-prompt"
-          rows={3}
-          placeholder="Nocturnal UK garage, clipped drums, distant vocal fragments..."
-        />
-        <div className="composer__actions">
-          <div className="composer__chips">
-            <button type="button">Instrumental</button>
-            <button type="button">5 minutes</button>
-            <button type="button" aria-label="Open advanced controls">
-              <SlidersHorizontal size={14} /> Controls
-            </button>
-          </div>
-          <Button type="submit" size="icon" aria-label="Create track">
-            <ArrowUp size={17} />
-          </Button>
-        </div>
-      </form>
+      <GenerationComposer
+        {...(conversationId === undefined ? {} : { conversationId })}
+      />
     </div>
   );
 }
