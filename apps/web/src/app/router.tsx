@@ -2,6 +2,7 @@ import {
   Link,
   createBrowserRouter,
   isRouteErrorResponse,
+  type RouteObject,
   useRouteError,
 } from "react-router";
 import { AppShell } from "@/components/app-shell";
@@ -26,7 +27,7 @@ function RouteErrorPage() {
   );
 }
 
-export const router = createBrowserRouter([
+export const appRoutes: RouteObject[] = [
   {
     path: "/",
     element: <AppShell />,
@@ -39,4 +40,10 @@ export const router = createBrowserRouter([
       { path: "settings", element: <SettingsPage /> },
     ],
   },
-]);
+];
+
+export function createAppRouter() {
+  return createBrowserRouter(appRoutes);
+}
+
+export const router = createAppRouter();

@@ -1,4 +1,3 @@
-import type { AppType } from "@music-creator/server/app";
-import { hc } from "hono/client";
+import { apiClient } from "@/api/client";
 
-export const api = hc<AppType>("/");
+export const api = apiClient.rpc;
