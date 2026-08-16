@@ -8,17 +8,10 @@ export const ACE_STEP_MANIFEST = {
   port: 8_001,
   device: "mps",
   lmBackend: "pt",
-  modelId: "acestep-v15-xl-sft",
-  lmModelId: "acestep-5Hz-lm-4B",
-  fallbackModelIds: [
-    "acestep-v15-xl-turbo",
-    "acestep-v15-sft",
-    "acestep-v15-turbo",
-  ],
-  fallbackLmModelIds: [
-    "acestep-5Hz-lm-1.7B",
-    "acestep-5Hz-lm-0.6B",
-  ],
+  modelId: "acestep-v15-turbo",
+  lmModelId: "acestep-5Hz-lm-1.7B",
+  fallbackModelIds: ["acestep-v15-sft"],
+  fallbackLmModelIds: ["acestep-5Hz-lm-0.6B"],
 } as const;
 
 export type AceStepManifest = typeof ACE_STEP_MANIFEST;

@@ -52,13 +52,13 @@ const completedResultSchema = z.array(
 );
 
 const modelsResponseSchema = z.object({
-  models: z.array(
+  object: z.literal("list"),
+  data: z.array(
     z.object({
-      name: z.string().min(1),
-      is_default: z.boolean().optional(),
+      id: z.string().min(1),
+      name: z.string().min(1).optional(),
     }),
   ),
-  default_model: z.string().optional(),
 });
 
 const healthResponseSchema = z.object({
@@ -66,6 +66,10 @@ const healthResponseSchema = z.object({
   device: z.string().optional(),
   model_id: z.string().optional(),
   model: z.string().optional(),
+  models_initialized: z.boolean().optional(),
+  llm_initialized: z.boolean().optional(),
+  loaded_model: z.string().nullable().optional(),
+  loaded_lm_model: z.string().nullable().optional(),
   message: z.string().optional(),
 });
 
@@ -134,7 +138,7 @@ export class AceStepEngine implements MusicEngine {
   }
 
   async capabilities(signal?: AbortSignal): Promise<EngineCapabilities> {
-    const models = await this.request(
+    const models = await this.rawRequest(
       "/v1/models",
       modelsResponseSchema,
       { method: "GET" },
@@ -146,7 +150,10 @@ export class AceStepEngine implements MusicEngine {
       modes: ["create", "inspired", "remix"],
       minDurationSeconds: 10,
       maxDurationSeconds: 600,
-      models: models.models.map(({ name }) => ({ id: name, name })),
+      models: models.data.map(({ id, name }) => ({
+        id: id.replace(/^acestep\//u, ""),
+        name: name ?? id,
+      })),
       cancellation: "unsupported",
     };
   }
@@ -160,17 +167,25 @@ export class AceStepEngine implements MusicEngine {
         signal,
       );
       const status = health.status.toLowerCase();
-      const modelId = health.model_id ?? health.model;
+      const serviceReady = status === "ok" || status === "ready";
+      const modelsReady = health.models_initialized ?? true;
+      const plannerReady = health.llm_initialized ?? true;
+      const modelId =
+        health.model_id ?? health.model ?? health.loaded_model ?? undefined;
       return {
         status:
-          status === "ok" || status === "ready"
+          serviceReady && modelsReady && plannerReady
             ? "ready"
-            : status === "starting"
+            : serviceReady || status === "starting"
               ? "starting"
               : "unavailable",
         ...(health.device ? { device: health.device } : {}),
         ...(modelId ? { modelId } : {}),
-        ...(health.message ? { message: health.message } : {}),
+        ...(health.message
+          ? { message: health.message }
+          : serviceReady && (!modelsReady || !plannerReady)
+            ? { message: "ACE-Step is loading the selected model and planner." }
+            : {}),
       };
     } catch (error) {
       return {
@@ -364,6 +379,61 @@ export class AceStepEngine implements MusicEngine {
     init: RequestInit,
     signal?: AbortSignal,
   ): Promise<T> {
+    const { response, body } = await this.fetchJson(path, init, signal);
+    const wrapper = responseWrapperSchema.safeParse(body);
+    if (!wrapper.success) {
+      throw new DomainError(
+        "ENGINE_RESPONSE_INVALID",
+        "ACE-Step returned a malformed response wrapper.",
+      );
+    }
+    if (!response.ok || wrapper.data.code !== 200 || wrapper.data.error) {
+      throw new DomainError(
+        "ENGINE_API_ERROR",
+        wrapper.data.error ?? "ACE-Step rejected the request.",
+        { status: response.status, code: wrapper.data.code },
+      );
+    }
+
+    const data = dataSchema.safeParse(wrapper.data.data);
+    if (!data.success) {
+      throw new DomainError(
+        "ENGINE_RESPONSE_INVALID",
+        "ACE-Step returned malformed response data.",
+      );
+    }
+    return data.data;
+  }
+
+  private async rawRequest<T>(
+    path: string,
+    schema: z.ZodType<T>,
+    init: RequestInit,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const { response, body } = await this.fetchJson(path, init, signal);
+    if (!response.ok) {
+      throw new DomainError(
+        "ENGINE_API_ERROR",
+        "ACE-Step rejected the request.",
+        { status: response.status },
+      );
+    }
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw new DomainError(
+        "ENGINE_RESPONSE_INVALID",
+        "ACE-Step returned malformed response data.",
+      );
+    }
+    return parsed.data;
+  }
+
+  private async fetchJson(
+    path: string,
+    init: RequestInit,
+    signal?: AbortSignal,
+  ): Promise<{ response: Response; body: unknown }> {
     let response: Response;
     try {
       response = await this.fetchImplementation(`${this.baseUrl}${path}`, {
@@ -393,29 +463,7 @@ export class AceStepEngine implements MusicEngine {
         { status: response.status },
       );
     }
-    const wrapper = responseWrapperSchema.safeParse(body);
-    if (!wrapper.success) {
-      throw new DomainError(
-        "ENGINE_RESPONSE_INVALID",
-        "ACE-Step returned a malformed response wrapper.",
-      );
-    }
-    if (!response.ok || wrapper.data.code !== 200 || wrapper.data.error) {
-      throw new DomainError(
-        "ENGINE_API_ERROR",
-        wrapper.data.error ?? "ACE-Step rejected the request.",
-        { status: response.status, code: wrapper.data.code },
-      );
-    }
-
-    const data = dataSchema.safeParse(wrapper.data.data);
-    if (!data.success) {
-      throw new DomainError(
-        "ENGINE_RESPONSE_INVALID",
-        "ACE-Step returned malformed response data.",
-      );
-    }
-    return data.data;
+    return { response, body };
   }
 
   private resolveOutputPath(file: string): string {

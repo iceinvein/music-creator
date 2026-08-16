@@ -103,7 +103,6 @@ export class LocalModelRuntime implements ModelRuntime {
         paths: options.paths,
         installDirectory: this.installer.installDirectory,
         health: (signal) => this.engine.health(signal),
-        ...(options.commands?.uv ? { uvCommand: options.commands.uv } : {}),
       });
     this.now = options.now ?? Date.now;
     this.sleep =

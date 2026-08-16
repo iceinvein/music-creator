@@ -8,15 +8,12 @@
   "port": 8001,
   "device": "mps",
   "lmBackend": "pt",
-  "modelId": "acestep-v15-xl-sft",
-  "lmModelId": "acestep-5Hz-lm-4B",
+  "modelId": "acestep-v15-turbo",
+  "lmModelId": "acestep-5Hz-lm-1.7B",
   "fallbackModelIds": [
-    "acestep-v15-xl-turbo",
-    "acestep-v15-sft",
-    "acestep-v15-turbo"
+    "acestep-v15-sft"
   ],
   "fallbackLmModelIds": [
-    "acestep-5Hz-lm-1.7B",
     "acestep-5Hz-lm-0.6B"
   ]
 }

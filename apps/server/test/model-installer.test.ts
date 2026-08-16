@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe("ACE-Step runtime manifest", () => {
-  it("pins the approved source, Python, MPS backend, and preferred models", () => {
+  it("pins the approved source, Python, MPS backend, and safe local models", () => {
     expect(ACE_STEP_MANIFEST).toMatchObject({
       repository: "https://github.com/ace-step/ACE-Step-1.5.git",
       ref: "v0.1.8",
@@ -76,8 +76,8 @@ describe("ACE-Step runtime manifest", () => {
       port: 8001,
       device: "mps",
       lmBackend: "pt",
-      modelId: "acestep-v15-xl-sft",
-      lmModelId: "acestep-5Hz-lm-4B",
+      modelId: "acestep-v15-turbo",
+      lmModelId: "acestep-5Hz-lm-1.7B",
     });
   });
 });
@@ -110,7 +110,7 @@ describe("ModelInstaller", () => {
     ]);
     expect(installation).toMatchObject({
       engineId: "ace-step",
-      modelId: "acestep-v15-xl-sft",
+      modelId: "acestep-v15-turbo",
       status: "ready",
       localPath: installDirectory,
     });
@@ -248,11 +248,7 @@ describe("AceStepProcessManager", () => {
     });
     await expect(starting).resolves.toMatchObject({ status: "ready" });
     expect(invocations[0]?.command).toEqual([
-      "uv",
-      "run",
-      "--project",
-      installDirectory,
-      "acestep-api",
+      join(installDirectory, ".venv", "bin", "acestep-api"),
       "--host",
       "127.0.0.1",
       "--port",
@@ -261,10 +257,11 @@ describe("AceStepProcessManager", () => {
     expect(invocations[0]?.environment).toMatchObject({
       ACESTEP_DEVICE: "mps",
       ACESTEP_INIT_LLM: "true",
+      ACESTEP_NO_INIT: "false",
       ACESTEP_LM_DEVICE: "mps",
       ACESTEP_LM_BACKEND: "pt",
-      ACESTEP_CONFIG_PATH: "acestep-v15-xl-sft",
-      ACESTEP_LM_MODEL_PATH: "acestep-5Hz-lm-4B",
+      ACESTEP_CONFIG_PATH: "acestep-v15-turbo",
+      ACESTEP_LM_MODEL_PATH: "acestep-5Hz-lm-1.7B",
       ACESTEP_TMPDIR: join(root, "engine-output", "ace-step"),
     });
     await manager.stop();

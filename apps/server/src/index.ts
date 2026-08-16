@@ -37,7 +37,18 @@ const app = createApp({
 const server = Bun.serve({
   hostname: config.host,
   port: config.port,
-  fetch: app.fetch,
+  fetch(request, server) {
+    const path = new URL(request.url).pathname;
+    if (
+      request.method === "POST" &&
+      (path.endsWith("/install") ||
+        path.endsWith("/start") ||
+        path === "/api/setup/benchmark")
+    ) {
+      server.timeout(request, 0);
+    }
+    return app.fetch(request);
+  },
 });
 
 console.log(`Music Creator API listening on ${server.url}`);

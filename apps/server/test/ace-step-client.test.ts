@@ -61,13 +61,16 @@ describe("AceStepEngine", () => {
   it("reports local models, health, and native capabilities", async () => {
     const calls: string[] = [];
     const responses = {
-      "/v1/models": wrapper({
-        models: [
-          { name: "acestep-v15-turbo", is_default: true },
-          { name: "acestep-v15-base", is_default: false },
+      "/v1/models": {
+        object: "list",
+        data: [
+          {
+            id: "acestep/acestep-v15-turbo",
+            name: "ACE-Step acestep-v15-turbo",
+          },
+          { id: "acestep/acestep-v15-base" },
         ],
-        default_model: "acestep-v15-turbo",
-      }),
+      },
       "/v1/stats": wrapper({ queue_size: 0 }),
       "/health": wrapper({
         status: "ok",
@@ -90,8 +93,14 @@ describe("AceStepEngine", () => {
       minDurationSeconds: 10,
       maxDurationSeconds: 600,
       models: [
-        { id: "acestep-v15-turbo" },
-        { id: "acestep-v15-base" },
+        {
+          id: "acestep-v15-turbo",
+          name: "ACE-Step acestep-v15-turbo",
+        },
+        {
+          id: "acestep-v15-base",
+          name: "acestep/acestep-v15-base",
+        },
       ],
       cancellation: "unsupported",
     });
@@ -101,6 +110,29 @@ describe("AceStepEngine", () => {
       modelId: "acestep-v15-turbo",
     });
     expect(calls).toEqual(["/v1/models", "/v1/stats", "/health"]);
+  });
+
+  it("does not report ready while the selected model or planner is lazy-loading", async () => {
+    const engine = new AceStepEngine({
+      baseUrl: "http://127.0.0.1:8001",
+      outputDirectory: temporaryDirectory(),
+      fetch: async () =>
+        Response.json(
+          wrapper({
+            status: "ok",
+            models_initialized: false,
+            llm_initialized: false,
+            loaded_model: "acestep-v15-turbo",
+            loaded_lm_model: null,
+          }),
+        ),
+    });
+
+    await expect(engine.health()).resolves.toEqual({
+      status: "starting",
+      modelId: "acestep-v15-turbo",
+      message: "ACE-Step is loading the selected model and planner.",
+    });
   });
 
   it("uses the local formatting endpoint for the composition plan", async () => {
@@ -329,13 +361,19 @@ describe("AceStepEngine", () => {
 
   it("rejects upstream errors and malformed wrappers", async () => {
     const responses = [
-      wrapper(null, { code: 500, error: "Model unavailable" }),
+      new Response(JSON.stringify({ error: "Model unavailable" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      }),
       { not: "an ACE-Step response" },
     ];
     const engine = new AceStepEngine({
       baseUrl: "http://127.0.0.1:8001",
       outputDirectory: temporaryDirectory(),
-      fetch: async () => Response.json(responses.shift()),
+      fetch: async () => {
+        const response = responses.shift();
+        return response instanceof Response ? response : Response.json(response);
+      },
     });
 
     await expect(engine.capabilities()).rejects.toMatchObject({

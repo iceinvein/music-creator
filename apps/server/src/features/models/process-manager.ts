@@ -1,5 +1,5 @@
 import { mkdir, readdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { DomainError } from "@music-creator/domain";
 import type { EngineHealth } from "../../engine/music-engine";
 import { ManagedPaths } from "../media/managed-paths";
@@ -53,6 +53,7 @@ function spawnEngineProcess(invocation: ProcessInvocation) {
 
 export const spawnManagedProcess: ProcessSpawner = async (invocation) => {
   await mkdir(dirname(invocation.logPath), { recursive: true });
+  await Bun.write(invocation.logPath, "");
   const writer = Bun.file(invocation.logPath).writer();
   let child: ReturnType<typeof spawnEngineProcess>;
 
@@ -86,7 +87,6 @@ export interface AceStepProcessManagerOptions {
   installDirectory: string;
   health: (signal?: AbortSignal) => Promise<EngineHealth>;
   spawner?: ProcessSpawner;
-  uvCommand?: string;
   startupTimeoutMs?: number;
   now?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
@@ -107,7 +107,6 @@ export class AceStepProcessManager {
   private readonly installDirectory: string;
   private readonly healthCheck: (signal?: AbortSignal) => Promise<EngineHealth>;
   private readonly spawner: ProcessSpawner;
-  private readonly uvCommand: string;
   private readonly startupTimeoutMs: number;
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
@@ -119,7 +118,6 @@ export class AceStepProcessManager {
     this.installDirectory = this.paths.assertManaged(options.installDirectory);
     this.healthCheck = options.health;
     this.spawner = options.spawner ?? spawnManagedProcess;
-    this.uvCommand = options.uvCommand ?? "uv";
     this.startupTimeoutMs = options.startupTimeoutMs ?? 120_000;
     this.now = options.now ?? Date.now;
     this.sleep =
@@ -156,12 +154,8 @@ export class AceStepProcessManager {
 
       let exited = false;
       const process = await this.spawner({
-        command: this.uvCommand,
+        command: join(this.installDirectory, ".venv", "bin", "acestep-api"),
         arguments: [
-          "run",
-          "--project",
-          this.installDirectory,
-          "acestep-api",
           "--host",
           ACE_STEP_MANIFEST.host,
           "--port",
@@ -171,6 +165,7 @@ export class AceStepProcessManager {
         environment: {
           ACESTEP_DEVICE: ACE_STEP_MANIFEST.device,
           ACESTEP_INIT_LLM: "true",
+          ACESTEP_NO_INIT: "false",
           ACESTEP_LM_DEVICE: ACE_STEP_MANIFEST.device,
           ACESTEP_LM_BACKEND: ACE_STEP_MANIFEST.lmBackend,
           ACESTEP_CONFIG_PATH: ACE_STEP_MANIFEST.modelId,
