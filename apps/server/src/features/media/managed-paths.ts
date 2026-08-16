@@ -47,6 +47,16 @@ export class ManagedPaths {
     return this.insideRoot("staging", fileName);
   }
 
+  stagingDirectory(jobId: string): string {
+    assertSafeSegment(jobId);
+    return this.insideRoot("staging", jobId);
+  }
+
+  stagingJobFile(jobId: string, fileName: string): string {
+    assertSafeSegment(fileName);
+    return this.assertManaged(join(this.stagingDirectory(jobId), fileName));
+  }
+
   referenceOriginal(sha256: string, extension: string): string {
     assertSafeSegment(sha256);
     assertSafeSegment(extension);

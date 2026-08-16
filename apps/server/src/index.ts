@@ -5,6 +5,7 @@ import { createApp } from "./app";
 import { loadServerConfig } from "./config";
 import { AceStepEngine } from "./engine/ace-step-client";
 import { JobRunner } from "./features/generations/job-runner";
+import { finaliseTrack } from "./features/generations/finalise-track";
 import { recoverInterruptedJobs } from "./features/generations/recovery";
 import { createMediaTools } from "./features/media/ffmpeg";
 import { ManagedPaths } from "./features/media/managed-paths";
@@ -35,13 +36,14 @@ const modelRuntime = new LocalModelRuntime({
     ffprobe: config.ffprobeCommand,
   },
 });
+const media = createMediaTools({
+  ffmpegCommand: config.ffmpegCommand,
+  ffprobeCommand: config.ffprobeCommand,
+});
 const app = createApp({
   database,
   paths,
-  media: createMediaTools({
-    ffmpegCommand: config.ffmpegCommand,
-    ffprobeCommand: config.ffprobeCommand,
-  }),
+  media,
   modelRuntime,
   engine,
   eventNotifier,
@@ -51,6 +53,10 @@ const jobRunner = new JobRunner({
   engine,
   notifier: eventNotifier,
   paths,
+  completionHandler: async (job, completion) => {
+    await finaliseTrack({ database, paths, media }, job, completion);
+    return "completed";
+  },
 });
 recoverInterruptedJobs(database, eventNotifier);
 jobRunner.start();

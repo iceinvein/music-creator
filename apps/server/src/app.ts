@@ -10,6 +10,7 @@ import { GenerationService } from "./features/generations/service";
 import { healthRoutes } from "./features/health/routes";
 import { createMediaTools, type MediaTools } from "./features/media/ffmpeg";
 import { ManagedPaths } from "./features/media/managed-paths";
+import { createMediaRoutes } from "./features/media/routes";
 import { createReferenceRoutes } from "./features/references/routes";
 import { LocalModelRuntime } from "./features/models/runtime";
 import { createModelRoutes, type ModelRuntime } from "./features/models/routes";
@@ -62,6 +63,7 @@ export function createApp(dependencies: AppDependencies) {
       createConversationRoutes(dependencies.database),
     )
     .route("/api/tracks", createCatalogueRoutes(dependencies.database))
+    .route("/api/tracks", createMediaRoutes(dependencies.database, paths))
     .route(
       "/api/references",
       createReferenceRoutes(dependencies.database, paths, media),

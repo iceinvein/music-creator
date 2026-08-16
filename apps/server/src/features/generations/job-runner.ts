@@ -21,7 +21,7 @@ export interface GenerationCompletion {
 export type GenerationCompletionHandler = (
   job: GenerationJob,
   completion: GenerationCompletion,
-) => Promise<void>;
+) => Promise<"completed" | void>;
 
 export interface JobRunnerOptions {
   database: AppDatabase;
@@ -218,10 +218,14 @@ export class JobRunner {
     }
 
     const encoding = this.transition(id, "encoding");
-    await this.completionHandler(encoding, {
+    const completion = await this.completionHandler(encoding, {
       outputPath: status.outputPath,
       metadata: status.metadata,
     });
+    if (completion === "completed") {
+      this.notifier.notify(encoding.conversationId);
+      return;
+    }
     this.transition(id, "cataloguing");
     this.transition(id, "completed");
   }

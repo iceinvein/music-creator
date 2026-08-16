@@ -5,6 +5,8 @@ import {
   type TrackDetail,
   type TrackFilters,
   type TrackPatch,
+  DomainError,
+  transitionJob,
 } from "@music-creator/domain";
 import {
   and,
@@ -16,17 +18,42 @@ import {
   isNull,
   like,
   lte,
+  max,
   sql,
   type SQL,
 } from "drizzle-orm";
 import type { AppDatabase } from "../client";
 import {
+  generationEvents,
   generationJobs,
+  messages,
   references,
   tags,
   trackTags,
   tracks,
 } from "../schema";
+
+export interface FinalizedTrackInput {
+  id: string;
+  jobId: string;
+  title: string;
+  wavPath: string;
+  mp3Path: string;
+  durationSeconds: number;
+  genre?: string;
+  bpm?: number;
+  key?: string;
+  timeSignature?: string;
+  compositionType: "instrumental" | "song";
+  generationMode: "create" | "inspired" | "remix";
+  referenceId?: string;
+  seed?: number;
+  engineId: string;
+  modelId: string;
+  parameters: GenerationRequest;
+  waveformPeaks: number[];
+  createdAt: number;
+}
 
 export function toTrack(row: typeof tracks.$inferSelect): Track {
   return {
@@ -140,6 +167,117 @@ export class TrackRepository {
       .get();
 
     return row ? toTrack(row) : undefined;
+  }
+
+  getMedia(
+    id: string,
+  ): { track: Track; wavPath: string; mp3Path: string } | undefined {
+    const row = this.database
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.id, id), isNull(tracks.trashedAt)))
+      .get();
+
+    return row
+      ? { track: toTrack(row), wavPath: row.wavPath, mp3Path: row.mp3Path }
+      : undefined;
+  }
+
+  completeGeneration(input: FinalizedTrackInput): Track {
+    return this.database.transaction((transaction) => {
+      const job = transaction
+        .select()
+        .from(generationJobs)
+        .where(eq(generationJobs.id, input.jobId))
+        .get();
+      if (!job) {
+        throw new DomainError("JOB_NOT_FOUND", "Generation job not found.");
+      }
+      transitionJob(job.status, "completed");
+
+      const row = transaction
+        .insert(tracks)
+        .values({
+          id: input.id,
+          jobId: input.jobId,
+          title: input.title,
+          wavPath: input.wavPath,
+          mp3Path: input.mp3Path,
+          durationSeconds: input.durationSeconds,
+          genre: input.genre ?? null,
+          bpm: input.bpm ?? null,
+          key: input.key ?? null,
+          timeSignature: input.timeSignature ?? null,
+          compositionType: input.compositionType,
+          generationMode: input.generationMode,
+          referenceId: input.referenceId ?? null,
+          seed: input.seed ?? null,
+          engineId: input.engineId,
+          modelId: input.modelId,
+          parametersJson: JSON.stringify(input.parameters),
+          waveformPeaksJson: JSON.stringify(input.waveformPeaks),
+          createdAt: input.createdAt,
+        })
+        .returning()
+        .get();
+      const track = toTrack(row);
+      const now = Date.now();
+      const completed = transaction
+        .update(generationJobs)
+        .set({ status: "completed", stage: "completed", finishedAt: now })
+        .where(
+          and(
+            eq(generationJobs.id, input.jobId),
+            eq(generationJobs.status, job.status),
+          ),
+        )
+        .returning({ id: generationJobs.id })
+        .get();
+      if (!completed) {
+        throw new DomainError(
+          "JOB_STATE_CONFLICT",
+          "The generation changed state before this operation completed.",
+        );
+      }
+
+      transaction
+        .update(messages)
+        .set({ status: "complete", updatedAt: now })
+        .where(eq(messages.id, job.assistantMessageId))
+        .run();
+
+      const previous = transaction
+        .select({ sequence: max(generationEvents.sequence) })
+        .from(generationEvents)
+        .where(eq(generationEvents.conversationId, job.conversationId))
+        .get();
+      const sequence = previous?.sequence ?? 0;
+      transaction
+        .insert(generationEvents)
+        .values([
+          {
+            id: Bun.randomUUIDv7(),
+            conversationId: job.conversationId,
+            jobId: job.id,
+            sequence: sequence + 1,
+            type: "track.created",
+            payloadJson: JSON.stringify({ jobId: job.id, track }),
+            createdAt: now,
+          },
+          {
+            id: Bun.randomUUIDv7(),
+            conversationId: job.conversationId,
+            jobId: job.id,
+            sequence: sequence + 2,
+            type: "job.completed",
+            payloadJson: JSON.stringify({ jobId: job.id }),
+            createdAt: now,
+          },
+        ])
+        .run();
+
+      return track;
+    });
   }
 
   getDetail(id: string): TrackDetail | undefined {
