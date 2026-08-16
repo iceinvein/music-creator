@@ -1,0 +1,16 @@
+{
+  "name": "music-creator",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "bun run --parallel --filter '*' dev",
+    "build": "bun run --sequential --workspaces build",
+    "test": "bun run --sequential --workspaces test",
+    "typecheck": "bun run --sequential --workspaces typecheck",
+    "check": "bun run typecheck && bun run test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "latest"
+  }
+}

@@ -118,10 +118,10 @@ Bun application server
 The repository is a Bun workspace with:
 
 - `apps/web`: Vite, React, TypeScript, Tailwind CSS, shadcn with Base UI primitives, React Router, and TanStack Query
-- `apps/server`: Bun, Hono, Zod, Drizzle ORM, and Bun's SQLite driver
+- `apps/server`: Bun, Hono, route-local Zod validation, Drizzle ORM, and Bun's SQLite driver
 - `services/inference`: Python 3.12 managed with `uv`, the ACE-Step 1.5 runtime, and a small local HTTP adapter
-- `packages/contracts`: shared Zod schemas and TypeScript API and event types
-- `packages/domain`: framework-independent job, conversation, catalogue, and media rules
+- Hono RPC: the server exports its chained `AppType`, and the web client consumes it with `hc<AppType>`
+- `packages/domain`: framework-independent job, conversation, catalogue, media, and event types and rules
 
 FFmpeg and FFprobe are required local runtime dependencies. The first-run setup checks for them and provides an actionable installation command when either is missing.
 

@@ -43,7 +43,7 @@
 | Approved requirement | Implemented by |
 | --- | --- |
 | React, Tailwind, shadcn Base UI, dark Studio rail | Foundation Tasks 1 and 5 |
-| Bun backend, Hono routes, shared validation | Foundation Tasks 1 and 2 |
+| Bun backend, Hono RPC, and route-local validation | Foundation Tasks 1 and 2 |
 | SQLite conversations, messages, jobs, events, references, tracks, tags, and models | Foundation Task 3 |
 | Conversation and catalogue resource routes | Foundation Task 4 |
 | Create, Instrumental, Song, lyrics, duration, BPM, key, and seed | Foundation Task 2; Chat Tasks 3 and 4 |

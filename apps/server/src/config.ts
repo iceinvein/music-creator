@@ -1,0 +1,28 @@
+export interface ServerConfig {
+  host: string;
+  port: number;
+  dataDirectory: string;
+  ffmpegCommand: string;
+  ffprobeCommand: string;
+}
+
+export function loadServerConfig(
+  env: Record<string, string | undefined>,
+): ServerConfig {
+  const portValue = env.MUSIC_CREATOR_PORT ?? "3001";
+  const port = Number(portValue);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(
+      `MUSIC_CREATOR_PORT must be an integer between 1 and 65535, received "${portValue}".`,
+    );
+  }
+
+  return {
+    host: env.MUSIC_CREATOR_HOST ?? "127.0.0.1",
+    port,
+    dataDirectory: env.MUSIC_CREATOR_DATA_DIR ?? "./data",
+    ffmpegCommand: env.MUSIC_CREATOR_FFMPEG_COMMAND ?? "ffmpeg",
+    ffprobeCommand: env.MUSIC_CREATOR_FFPROBE_COMMAND ?? "ffprobe",
+  };
+}

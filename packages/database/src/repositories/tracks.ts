@@ -1,0 +1,269 @@
+import {
+  type GenerationRequest,
+  type Reference,
+  type Track,
+  type TrackDetail,
+  type TrackFilters,
+  type TrackPatch,
+} from "@music-creator/domain";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  isNotNull,
+  isNull,
+  like,
+  lte,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import type { AppDatabase } from "../client";
+import {
+  generationJobs,
+  references,
+  tags,
+  trackTags,
+  tracks,
+} from "../schema";
+
+export function toTrack(row: typeof tracks.$inferSelect): Track {
+  return {
+    id: row.id,
+    jobId: row.jobId,
+    title: row.title,
+    durationSeconds: row.durationSeconds,
+    ...(row.genre === null ? {} : { genre: row.genre }),
+    ...(row.bpm === null ? {} : { bpm: row.bpm }),
+    ...(row.key === null ? {} : { key: row.key }),
+    ...(row.timeSignature === null
+      ? {}
+      : { timeSignature: row.timeSignature }),
+    compositionType: row.compositionType,
+    generationMode: row.generationMode,
+    ...(row.referenceId === null ? {} : { referenceId: row.referenceId }),
+    ...(row.seed === null ? {} : { seed: row.seed }),
+    engineId: row.engineId,
+    modelId: row.modelId,
+    waveformPeaks: JSON.parse(row.waveformPeaksJson) as number[],
+    isFavourite: row.isFavourite,
+    playCount: row.playCount,
+    createdAt: row.createdAt,
+    ...(row.trashedAt === null ? {} : { trashedAt: row.trashedAt }),
+  };
+}
+
+export class TrackRepository {
+  constructor(private readonly database: AppDatabase) {}
+
+  list(filters: TrackFilters): { items: Track[]; nextCursor?: string } {
+    const conditions: SQL[] = [
+      filters.trashed ? isNotNull(tracks.trashedAt) : isNull(tracks.trashedAt),
+    ];
+
+    if (filters.search) {
+      conditions.push(like(tracks.title, `%${filters.search}%`));
+    }
+    if (filters.favourite !== undefined) {
+      conditions.push(eq(tracks.isFavourite, filters.favourite));
+    }
+    if (filters.genre) {
+      conditions.push(eq(tracks.genre, filters.genre));
+    }
+    if (filters.tag) {
+      conditions.push(sql`exists (
+        select 1
+        from ${trackTags}
+        inner join ${tags} on ${tags.id} = ${trackTags.tagId}
+        where ${trackTags.trackId} = ${tracks.id}
+          and ${tags.name} = ${filters.tag}
+      )`);
+    }
+    if (filters.composition) {
+      conditions.push(eq(tracks.compositionType, filters.composition));
+    }
+    if (filters.mode) {
+      conditions.push(eq(tracks.generationMode, filters.mode));
+    }
+    if (filters.referenceId) {
+      conditions.push(eq(tracks.referenceId, filters.referenceId));
+    }
+    if (filters.minDuration !== undefined) {
+      conditions.push(gte(tracks.durationSeconds, filters.minDuration));
+    }
+    if (filters.maxDuration !== undefined) {
+      conditions.push(lte(tracks.durationSeconds, filters.maxDuration));
+    }
+    if (filters.createdAfter !== undefined) {
+      conditions.push(gte(tracks.createdAt, filters.createdAfter));
+    }
+    if (filters.createdBefore !== undefined) {
+      conditions.push(lte(tracks.createdAt, filters.createdBefore));
+    }
+
+    const order = {
+      newest: [desc(tracks.createdAt), desc(tracks.id)],
+      oldest: [asc(tracks.createdAt), asc(tracks.id)],
+      title: [asc(tracks.title), asc(tracks.id)],
+      duration: [asc(tracks.durationSeconds), asc(tracks.id)],
+      recently_played: [desc(tracks.lastPlayedAt), desc(tracks.createdAt)],
+    }[filters.sort];
+
+    const rows = this.database
+      .select()
+      .from(tracks)
+      .where(and(...conditions))
+      .orderBy(...order)
+      .limit(filters.limit + 1)
+      .all();
+    const hasMore = rows.length > filters.limit;
+    const pageRows = hasMore ? rows.slice(0, filters.limit) : rows;
+    const items = pageRows.map(toTrack);
+    const last = pageRows.at(-1);
+
+    return {
+      items,
+      ...(hasMore && last ? { nextCursor: last.id } : {}),
+    };
+  }
+
+  get(id: string, includeTrashed = false): Track | undefined {
+    const row = this.database
+      .select()
+      .from(tracks)
+      .where(
+        includeTrashed
+          ? eq(tracks.id, id)
+          : and(eq(tracks.id, id), isNull(tracks.trashedAt)),
+      )
+      .get();
+
+    return row ? toTrack(row) : undefined;
+  }
+
+  getDetail(id: string): TrackDetail | undefined {
+    const result = this.database
+      .select({ track: tracks, job: generationJobs })
+      .from(tracks)
+      .innerJoin(generationJobs, eq(tracks.jobId, generationJobs.id))
+      .where(and(eq(tracks.id, id), isNull(tracks.trashedAt)))
+      .get();
+
+    if (!result) {
+      return undefined;
+    }
+
+    const track = toTrack(result.track);
+    const referenceRow = result.track.referenceId
+      ? this.database
+          .select()
+          .from(references)
+          .where(eq(references.id, result.track.referenceId))
+          .get()
+      : undefined;
+    const reference: Reference | undefined = referenceRow
+      ? {
+          id: referenceRow.id,
+          originalName: referenceRow.originalName,
+          mimeType: referenceRow.mimeType,
+          durationSeconds: referenceRow.durationSeconds,
+          createdAt: referenceRow.createdAt,
+        }
+      : undefined;
+    const parameters = JSON.parse(result.job.requestJson) as GenerationRequest;
+    const error =
+      result.job.errorCode && result.job.errorMessage
+        ? { code: result.job.errorCode, message: result.job.errorMessage }
+        : undefined;
+
+    return {
+      ...track,
+      conversationId: result.job.conversationId,
+      prompt: parameters.prompt,
+      parameters,
+      ...(reference ? { reference } : {}),
+      attempts: [
+        {
+          jobId: result.job.id,
+          status: result.job.status,
+          ...(error ? { error } : {}),
+          createdAt: result.job.createdAt,
+        },
+      ],
+      files: {
+        wavBytes: Bun.file(result.track.wavPath).size,
+        mp3Bytes: Bun.file(result.track.mp3Path).size,
+      },
+      ...(result.track.lastPlayedAt === null
+        ? {}
+        : { lastPlayedAt: result.track.lastPlayedAt }),
+    };
+  }
+
+  update(id: string, patch: TrackPatch): Track | undefined {
+    if (!this.get(id)) {
+      return undefined;
+    }
+
+    const { tags: nextTags, ...trackPatch } = patch;
+
+    this.database.transaction((transaction) => {
+      if (Object.keys(trackPatch).length > 0) {
+        transaction
+          .update(tracks)
+          .set(trackPatch)
+          .where(and(eq(tracks.id, id), isNull(tracks.trashedAt)))
+          .run();
+      }
+
+      if (nextTags !== undefined) {
+        transaction.delete(trackTags).where(eq(trackTags.trackId, id)).run();
+
+        for (const name of new Set(nextTags.map((tag) => tag.trim()))) {
+          const existing = transaction
+            .select({ id: tags.id })
+            .from(tags)
+            .where(eq(tags.name, name))
+            .get();
+          const tagId = existing?.id ?? Bun.randomUUIDv7();
+
+          if (!existing) {
+            transaction
+              .insert(tags)
+              .values({ id: tagId, name, createdAt: Date.now() })
+              .run();
+          }
+          transaction
+            .insert(trackTags)
+            .values({ trackId: id, tagId })
+            .onConflictDoNothing()
+            .run();
+        }
+      }
+    });
+
+    return this.get(id);
+  }
+
+  trash(id: string): boolean {
+    return (
+      this.database
+        .update(tracks)
+        .set({ trashedAt: Date.now() })
+        .where(and(eq(tracks.id, id), isNull(tracks.trashedAt)))
+        .returning({ id: tracks.id })
+        .get() !== undefined
+    );
+  }
+
+  restore(id: string): Track | undefined {
+    this.database
+      .update(tracks)
+      .set({ trashedAt: null })
+      .where(and(eq(tracks.id, id), isNotNull(tracks.trashedAt)))
+      .run();
+
+    return this.get(id);
+  }
+}

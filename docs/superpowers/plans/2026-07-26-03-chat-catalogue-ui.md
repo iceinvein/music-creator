@@ -4,7 +4,7 @@
 
 **Goal:** Build the complete dark Studio rail experience for streamed generation, sample-conditioned controls, catalogue organisation, and persistent audio playback.
 
-**Architecture:** TanStack Query owns request and cache state, a dedicated conversation stream store applies SSE events, and one playback provider owns the browser audio element across routes. Components consume typed API contracts and never encode ACE-Step-specific request fields.
+**Architecture:** TanStack Query owns request and cache state, a dedicated conversation stream store applies SSE events, and one playback provider owns the browser audio element across routes. Components consume the inferred Hono RPC client and never encode ACE-Step-specific request fields.
 
 **Tech Stack:** React, TypeScript, React Router 7, TanStack Query 5, Tailwind CSS v4, shadcn with Base UI, Testing Library, Vitest, Playwright
 
@@ -95,7 +95,7 @@ playwright.config.ts
 - Produces: `queryKeys`
 - Produces: `renderApp(ui, options)`
 - Produces: `renderProductionApp(options)`
-- Consumes response schemas from `@music-creator/contracts`
+- Consumes `AppType` from `@music-creator/server/app` through `hc<AppType>`
 
 - [ ] **Step 1: Define deterministic web test helpers**
 
@@ -161,7 +161,7 @@ export function generationEvent(
 
 `renderApp(ui, options)` renders an isolated element with a memory router. `renderProductionApp(options)` builds the production route tree with a memory history and returns both Testing Library results and the router.
 
-- [ ] **Step 2: Write failing response-validation tests**
+- [ ] **Step 2: Write failing typed RPC client tests**
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -201,24 +201,9 @@ Run: `bun run --cwd apps/web test -- api-client.test.ts`
 
 Expected: FAIL because `@/api/client` does not exist.
 
-- [ ] **Step 4: Implement schema-validated fetch methods**
+- [ ] **Step 4: Implement the Hono RPC client**
 
-Use one internal helper:
-
-```ts
-async function request<T>(
-  path: string,
-  schema: z.ZodType<T>,
-  init?: RequestInit,
-): Promise<T> {
-  const response = await fetchImpl(`${baseUrl}${path}`, init);
-  const body = await response.json().catch(() => undefined);
-  if (!response.ok) throw ApiError.fromResponse(response.status, body);
-  return schema.parse(body);
-}
-```
-
-Add methods for setup, conversations, references, generations, tracks, favourites, trash, restore, retry, and cancel.
+Export `AppType` from the server's chained Hono route tree and construct the web client with `hc<AppType>`. Add typed calls for setup, conversations, references, generations, tracks, favourites, trash, restore, retry, and cancel. Convert non-success RPC responses into `ApiError` at the query layer.
 
 - [ ] **Step 5: Implement isolated QueryClient test rendering**
 
