@@ -33,9 +33,12 @@ describe("database repositories", () => {
     });
 
     expect(result.job.status).toBe("queued");
-    expect(result.userMessage.role).toBe("user");
+    expect(result.userMessage?.role).toBe("user");
     expect(result.assistantMessage.status).toBe("streaming");
-    expect(result.event.sequence).toBe(1);
+    expect(result.events.map(({ sequence, type }) => ({ sequence, type }))).toEqual([
+      { sequence: 1, type: "message.created" },
+      { sequence: 2, type: "job.queued" },
+    ]);
   });
 
   it("rolls back an invalid enqueue request", () => {

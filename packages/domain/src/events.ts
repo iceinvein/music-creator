@@ -5,6 +5,7 @@ export interface JobSummary {
   id: string;
   conversationId: string;
   assistantMessageId: string;
+  attemptOfJobId?: string;
   status: JobStatus;
   stage: JobStatus;
   progress?: number;

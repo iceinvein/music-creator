@@ -2,30 +2,61 @@ import { Hono } from "hono";
 import type { AppDatabase } from "@music-creator/database";
 import { createCatalogueRoutes } from "./features/catalogue/routes";
 import { createConversationRoutes } from "./features/conversations/routes";
+import { AceStepEngine } from "./engine/ace-step-client";
+import type { MusicEngine } from "./engine/music-engine";
+import { createGenerationEventRoutes } from "./features/generations/event-stream";
+import { createGenerationRoutes } from "./features/generations/routes";
+import { GenerationService } from "./features/generations/service";
 import { healthRoutes } from "./features/health/routes";
 import { createMediaTools, type MediaTools } from "./features/media/ffmpeg";
 import { ManagedPaths } from "./features/media/managed-paths";
 import { createReferenceRoutes } from "./features/references/routes";
 import { LocalModelRuntime } from "./features/models/runtime";
 import { createModelRoutes, type ModelRuntime } from "./features/models/routes";
+import { ACE_STEP_MANIFEST } from "./features/models/manifest";
+import { EventNotifier } from "./runtime/event-notifier";
 
 export interface AppDependencies {
   database: AppDatabase;
   paths?: ManagedPaths;
   media?: MediaTools;
   modelRuntime?: ModelRuntime;
+  engine?: MusicEngine;
+  eventNotifier?: EventNotifier;
+  eventHeartbeatMs?: number;
 }
 
 export function createApp(dependencies: AppDependencies) {
   const paths = dependencies.paths ?? new ManagedPaths("./data");
   const media = dependencies.media ?? createMediaTools();
+  const engine =
+    dependencies.engine ??
+    new AceStepEngine({
+      baseUrl: `http://${ACE_STEP_MANIFEST.host}:${ACE_STEP_MANIFEST.port}`,
+      outputDirectory: paths.engineOutputDirectory(ACE_STEP_MANIFEST.engineId),
+    });
+  const eventNotifier = dependencies.eventNotifier ?? new EventNotifier();
   const modelRuntime =
     dependencies.modelRuntime ??
-    new LocalModelRuntime({ database: dependencies.database, paths });
+    new LocalModelRuntime({ database: dependencies.database, paths, engine });
+  const generationService = new GenerationService({
+    database: dependencies.database,
+    engine,
+    notifier: eventNotifier,
+  });
 
   return new Hono()
     .route("/api/health", healthRoutes)
     .route("/api/setup", createModelRoutes(modelRuntime))
+    .route("/api", createGenerationRoutes(generationService))
+    .route(
+      "/api",
+      createGenerationEventRoutes(
+        dependencies.database,
+        eventNotifier,
+        dependencies.eventHeartbeatMs,
+      ),
+    )
     .route(
       "/api/conversations",
       createConversationRoutes(dependencies.database),

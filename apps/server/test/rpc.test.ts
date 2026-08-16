@@ -83,4 +83,36 @@ describe("Hono RPC contract", () => {
     const installation = await installResponse.json();
     expect("status" in installation && installation.status).toBe("ready");
   });
+
+  it("infers generation lifecycle requests from the route tree", async () => {
+    const conversationResponse = await client.api.conversations.$post({
+      json: { title: "Typed generation" },
+    });
+    const conversation = await conversationResponse.json();
+    if (!("id" in conversation)) throw new Error("Expected a conversation.");
+
+    const createdResponse = await client.api.generations.$post({
+      json: {
+        conversationId: conversation.id,
+        prompt: "Slowly evolving ambient pulse",
+        mode: "create",
+        composition: "instrumental",
+        durationSeconds: 30,
+        quality: "draft",
+      },
+    });
+    expect(createdResponse.status).toBe(202);
+    const created = await createdResponse.json();
+    if (!("job" in created)) throw new Error("Expected a generation job.");
+
+    const jobResponse = await client.api.generations[":id"].$get({
+      param: { id: created.job.id },
+    });
+    expect(jobResponse.status).toBe(200);
+
+    const cancelResponse = await client.api.generations[":id"].cancel.$post({
+      param: { id: created.job.id },
+    });
+    expect(cancelResponse.status).toBe(200);
+  });
 });
