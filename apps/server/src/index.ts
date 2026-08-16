@@ -12,6 +12,7 @@ import { ManagedPaths } from "./features/media/managed-paths";
 import { LocalModelRuntime } from "./features/models/runtime";
 import { ACE_STEP_MANIFEST } from "./features/models/manifest";
 import { EventNotifier } from "./runtime/event-notifier";
+import { shouldDisableRequestTimeout } from "./runtime/request-timeout";
 
 const config = loadServerConfig(Bun.env);
 mkdirSync(config.dataDirectory, { recursive: true });
@@ -66,12 +67,7 @@ const server = Bun.serve({
   port: config.port,
   fetch(request, server) {
     const path = new URL(request.url).pathname;
-    if (
-      request.method === "POST" &&
-      (path.endsWith("/install") ||
-        path.endsWith("/start") ||
-        path === "/api/setup/benchmark")
-    ) {
+    if (shouldDisableRequestTimeout(request.method, path)) {
       server.timeout(request, 0);
     }
     return app.fetch(request);

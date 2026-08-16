@@ -6,6 +6,7 @@ import {
   useRouteError,
 } from "react-router";
 import { AppShell } from "@/components/app-shell";
+import { ConversationPage } from "@/features/conversations/conversation-page";
 import { CataloguePage } from "@/routes/catalogue-page";
 import { ChatPage } from "@/routes/chat-page";
 import { ModelsPage } from "@/routes/models-page";
@@ -34,7 +35,7 @@ export const appRoutes: RouteObject[] = [
     errorElement: <RouteErrorPage />,
     children: [
       { index: true, element: <ChatPage /> },
-      { path: "chat/:conversationId", element: <ChatPage /> },
+      { path: "chat/:conversationId", element: <ConversationPage /> },
       { path: "catalogue", element: <CataloguePage /> },
       { path: "models", element: <ModelsPage /> },
       { path: "settings", element: <SettingsPage /> },

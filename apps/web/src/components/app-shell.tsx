@@ -23,6 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { ConversationList } from "@/features/conversations/conversation-list";
 import { cn } from "@/lib/utils";
 
 interface NavigationItem {
@@ -70,7 +71,9 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
       <div className="rail-navigation__rule" />
       <div className="recent-conversations">
         <p className="rail-navigation__label">Recent</p>
-        <p>No conversations yet</p>
+        <ConversationList
+          {...(onNavigate === undefined ? {} : { onNavigate })}
+        />
       </div>
     </nav>
   );

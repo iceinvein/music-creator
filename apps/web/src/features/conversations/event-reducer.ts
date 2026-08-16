@@ -6,6 +6,30 @@ import type {
   Track,
 } from "@music-creator/domain";
 
+type ConversationSeedTrack = Omit<
+  Track,
+  | "genre"
+  | "bpm"
+  | "key"
+  | "timeSignature"
+  | "referenceId"
+  | "seed"
+  | "trashedAt"
+> & {
+  genre?: string | undefined;
+  bpm?: number | undefined;
+  key?: string | undefined;
+  timeSignature?: string | undefined;
+  referenceId?: string | undefined;
+  seed?: number | undefined;
+  trashedAt?: number | undefined;
+};
+
+export interface ConversationStreamSeed {
+  messages: readonly Message[];
+  tracks: readonly ConversationSeedTrack[];
+}
+
 export type ConversationConnectionState =
   | "idle"
   | "connecting"
@@ -32,6 +56,45 @@ export const initialConversationStreamState: ConversationStreamState = {
   elapsedSeconds: {},
   connection: "idle",
 };
+
+export function seedConversationStreamState(
+  state: ConversationStreamState,
+  conversation: ConversationStreamSeed,
+): ConversationStreamState {
+  const messages = Object.fromEntries(
+    conversation.messages.map((message) => [message.id, message]),
+  );
+  const tracks = Object.fromEntries(
+    conversation.tracks.map((track) => {
+      const {
+        genre,
+        bpm,
+        key,
+        timeSignature,
+        referenceId,
+        seed,
+        trashedAt,
+        ...requiredTrack
+      } = track;
+      const normalisedTrack: Track = {
+        ...requiredTrack,
+        ...(genre === undefined ? {} : { genre }),
+        ...(bpm === undefined ? {} : { bpm }),
+        ...(key === undefined ? {} : { key }),
+        ...(timeSignature === undefined ? {} : { timeSignature }),
+        ...(referenceId === undefined ? {} : { referenceId }),
+        ...(seed === undefined ? {} : { seed }),
+        ...(trashedAt === undefined ? {} : { trashedAt }),
+      };
+      return [normalisedTrack.id, normalisedTrack];
+    }),
+  );
+  return {
+    ...state,
+    messages: { ...messages, ...state.messages },
+    tracks: { ...tracks, ...state.tracks },
+  };
+}
 
 function assertNever(value: never): never {
   throw new Error(`Unhandled generation event: ${JSON.stringify(value)}`);

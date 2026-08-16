@@ -11,7 +11,9 @@ import { apiClient } from "@/api/client";
 import {
   initialConversationStreamState,
   reduceConversationEvent,
+  seedConversationStreamState,
   type ConversationConnectionState,
+  type ConversationStreamSeed,
   type ConversationStreamState,
 } from "./event-reducer";
 
@@ -172,6 +174,10 @@ function isHeartbeat(data: string): boolean {
 
 type StreamAction =
   | { type: "event"; event: GenerationEvent }
+  | {
+      type: "seed";
+      conversation: ConversationStreamSeed;
+    }
   | { type: "connection"; connection: ConversationConnectionState }
   | { type: "reset" };
 
@@ -182,6 +188,8 @@ function streamReducer(
   switch (action.type) {
     case "event":
       return reduceConversationEvent(state, action.event);
+    case "seed":
+      return seedConversationStreamState(state, action.conversation);
     case "connection":
       return state.connection === action.connection
         ? state
@@ -193,6 +201,7 @@ function streamReducer(
 
 export function useConversationEvents(
   conversationId: string,
+  conversation?: ConversationStreamSeed,
 ): ConversationStreamState {
   const [state, dispatch] = useReducer(
     streamReducer,
@@ -288,6 +297,10 @@ export function useConversationEvents(
       dispatch({ type: "connection", connection: "closed" });
     };
   }, [conversationId]);
+
+  useEffect(() => {
+    if (conversation) dispatch({ type: "seed", conversation });
+  }, [conversationId, conversation]);
 
   return state;
 }
