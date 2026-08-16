@@ -21,6 +21,7 @@ interface FakeJob {
 export interface FakeMusicEngineOptions {
   outputDirectory: string;
   pollsBeforeCompletion?: number;
+  healthDelayMs?: number;
   failure?: { code: string; message: string };
 }
 
@@ -57,11 +58,13 @@ export class FakeMusicEngine implements MusicEngine {
   private readonly jobs = new Map<string, FakeJob>();
   private readonly outputDirectory: string;
   private readonly pollsBeforeCompletion: number;
+  private readonly healthDelayMs: number;
   private readonly failure: FakeMusicEngineOptions["failure"];
 
   constructor(options: FakeMusicEngineOptions) {
     this.outputDirectory = resolve(options.outputDirectory);
     this.pollsBeforeCompletion = options.pollsBeforeCompletion ?? 1;
+    this.healthDelayMs = options.healthDelayMs ?? 0;
     this.failure = options.failure;
   }
 
@@ -77,6 +80,8 @@ export class FakeMusicEngine implements MusicEngine {
   }
 
   async health(signal?: AbortSignal): Promise<EngineHealth> {
+    signal?.throwIfAborted();
+    if (this.healthDelayMs > 0) await Bun.sleep(this.healthDelayMs);
     signal?.throwIfAborted();
     return { status: "ready", device: "test", modelId: "fake-model" };
   }

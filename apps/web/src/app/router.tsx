@@ -9,9 +9,9 @@ import { AppShell } from "@/components/app-shell";
 import { CataloguePage } from "@/features/catalogue/catalogue-page";
 import { TrashPage } from "@/features/catalogue/trash-page";
 import { ConversationPage } from "@/features/conversations/conversation-page";
+import { ModelsPage } from "@/features/models/models-page";
+import { SettingsPage } from "@/features/settings/settings-page";
 import { ChatPage } from "@/routes/chat-page";
-import { ModelsPage } from "@/routes/models-page";
-import { SettingsPage } from "@/routes/settings-page";
 
 function RouteErrorPage() {
   const error = useRouteError();

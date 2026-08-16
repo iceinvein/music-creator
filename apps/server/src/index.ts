@@ -4,13 +4,17 @@ import { createDatabase, migrateDatabase } from "@music-creator/database";
 import { createApp } from "./app";
 import { loadServerConfig } from "./config";
 import { AceStepEngine } from "./engine/ace-step-client";
+import { FakeMusicEngine } from "./engine/fake-engine";
+import type { MusicEngine } from "./engine/music-engine";
 import { JobRunner } from "./features/generations/job-runner";
 import { finaliseTrack } from "./features/generations/finalise-track";
 import { recoverInterruptedJobs } from "./features/generations/recovery";
 import { createMediaTools } from "./features/media/ffmpeg";
 import { ManagedPaths } from "./features/media/managed-paths";
 import { LocalModelRuntime } from "./features/models/runtime";
+import { FakeModelRuntime } from "./features/models/fake-runtime";
 import { ACE_STEP_MANIFEST } from "./features/models/manifest";
+import type { ModelRuntime } from "./features/models/routes";
 import { EventNotifier } from "./runtime/event-notifier";
 import { shouldDisableRequestTimeout } from "./runtime/request-timeout";
 
@@ -21,22 +25,32 @@ const database = createDatabase(
 );
 migrateDatabase(database);
 const paths = new ManagedPaths(config.dataDirectory);
-const engine = new AceStepEngine({
-  baseUrl: `http://${ACE_STEP_MANIFEST.host}:${ACE_STEP_MANIFEST.port}`,
-  outputDirectory: paths.engineOutputDirectory(ACE_STEP_MANIFEST.engineId),
-});
+const engine: MusicEngine =
+  config.engine === "fake"
+    ? new FakeMusicEngine({
+        outputDirectory: paths.engineOutputDirectory("fake"),
+        pollsBeforeCompletion: 2,
+        healthDelayMs: 750,
+      })
+    : new AceStepEngine({
+        baseUrl: `http://${ACE_STEP_MANIFEST.host}:${ACE_STEP_MANIFEST.port}`,
+        outputDirectory: paths.engineOutputDirectory(ACE_STEP_MANIFEST.engineId),
+      });
 const eventNotifier = new EventNotifier();
-const modelRuntime = new LocalModelRuntime({
-  database,
-  paths,
-  engine,
-  commands: {
-    git: config.gitCommand,
-    uv: config.uvCommand,
-    ffmpeg: config.ffmpegCommand,
-    ffprobe: config.ffprobeCommand,
-  },
-});
+const modelRuntime: ModelRuntime =
+  config.engine === "fake"
+    ? new FakeModelRuntime(paths)
+    : new LocalModelRuntime({
+        database,
+        paths,
+        engine,
+        commands: {
+          git: config.gitCommand,
+          uv: config.uvCommand,
+          ffmpeg: config.ffmpegCommand,
+          ffprobe: config.ffprobeCommand,
+        },
+      });
 const media = createMediaTools({
   ffmpegCommand: config.ffmpegCommand,
   ffprobeCommand: config.ffprobeCommand,
@@ -82,7 +96,7 @@ async function shutdown() {
   shuttingDown = true;
   server.stop(false);
   await jobRunner.stop();
-  await modelRuntime.shutdown();
+  await modelRuntime.shutdown?.();
   process.exit(0);
 }
 

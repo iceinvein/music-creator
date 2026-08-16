@@ -36,6 +36,26 @@ function temporaryDirectory() {
   return directory;
 }
 
+function modelSetupDetails() {
+  return {
+    mediaLibraryBytes: 0,
+    model: {
+      engineId: ACE_STEP_MANIFEST.engineId,
+      modelId: ACE_STEP_MANIFEST.modelId,
+      displayName: ACE_STEP_MANIFEST.displayName,
+      installStatus: "not_installed" as const,
+      repository: ACE_STEP_MANIFEST.repository,
+      ref: ACE_STEP_MANIFEST.ref,
+      commit: ACE_STEP_MANIFEST.commit,
+      license: ACE_STEP_MANIFEST.license,
+      bytesOnDisk: 0,
+      progress: [],
+      fallbackModelId: ACE_STEP_MANIFEST.fallbackModelIds[0],
+      fallbackLmModelId: ACE_STEP_MANIFEST.fallbackLmModelIds[0],
+    },
+  };
+}
+
 class RecordingCommandRunner implements CommandRunner {
   readonly commands: string[][] = [];
   readonly availableCommands = new Set(["git", "uv", "ffmpeg", "ffprobe"]);
@@ -307,6 +327,7 @@ describe("AceStepProcessManager", () => {
         engine: "stopped" as const,
         mpsAvailable: true,
         freeDiskBytes: 1,
+        ...modelSetupDetails(),
       }),
       install: async () => {
         throw new DomainError(
@@ -387,6 +408,7 @@ describe("setup RPC routes", () => {
           engine: "not_installed",
           mpsAvailable: true,
           freeDiskBytes: 1_000_000,
+          ...modelSetupDetails(),
         };
       },
       async install(modelId) {

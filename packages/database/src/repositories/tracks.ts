@@ -447,6 +447,15 @@ export class TrackRepository {
     return this.get(id);
   }
 
+  trashedIds(): string[] {
+    return this.database
+      .select({ id: tracks.id })
+      .from(tracks)
+      .where(isNotNull(tracks.trashedAt))
+      .all()
+      .map(({ id }) => id);
+  }
+
   deletePermanently(id: string): boolean {
     return (
       this.database

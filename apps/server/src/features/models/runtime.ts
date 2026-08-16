@@ -3,7 +3,12 @@ import {
   ModelInstallationRepository,
   type AppDatabase,
 } from "@music-creator/database";
-import { DomainError, type SetupStatus } from "@music-creator/domain";
+import {
+  DomainError,
+  type ModelBenchmark,
+  type ModelInstallProgress,
+  type SetupStatus,
+} from "@music-creator/domain";
 import { AceStepEngine } from "../../engine/ace-step-client";
 import type {
   EngineCompositionPlan,
@@ -12,6 +17,7 @@ import type {
   MusicEngine,
 } from "../../engine/music-engine";
 import { ManagedPaths } from "../media/managed-paths";
+import { directoryBytes } from "../settings/storage";
 import { BunCommandRunner, type CommandRunner } from "./command-runner";
 import { ModelInstaller } from "./installer";
 import { ACE_STEP_MANIFEST } from "./manifest";
@@ -48,7 +54,10 @@ export interface LocalModelRuntimeOptions {
 }
 
 function assertAceStep(modelId: string) {
-  if (modelId !== ACE_STEP_MANIFEST.engineId) {
+  if (
+    modelId !== ACE_STEP_MANIFEST.engineId &&
+    modelId !== ACE_STEP_MANIFEST.modelId
+  ) {
     throw new DomainError(
       "MODEL_NOT_SUPPORTED",
       `The local runtime does not support model "${modelId}".`,
@@ -66,6 +75,31 @@ function benchmarkRequest(): EngineGenerationRequest {
     lyricsMode: "none",
     modelId: ACE_STEP_MANIFEST.modelId,
   };
+}
+
+function storedModelState(
+  installation: ReturnType<ModelInstallationRepository["get"]>,
+) {
+  let progress: ModelInstallProgress[] = [];
+  let benchmark: ModelBenchmark | undefined;
+  if (installation) {
+    try {
+      const manifest = JSON.parse(installation.manifestJson) as {
+        progress?: ModelInstallProgress[];
+      };
+      if (Array.isArray(manifest.progress)) progress = manifest.progress;
+    } catch {
+      progress = [];
+    }
+    try {
+      if (installation.benchmarkJson) {
+        benchmark = JSON.parse(installation.benchmarkJson) as ModelBenchmark;
+      }
+    } catch {
+      benchmark = undefined;
+    }
+  }
+  return { progress, benchmark };
 }
 
 export class LocalModelRuntime implements ModelRuntime {
@@ -113,15 +147,19 @@ export class LocalModelRuntime implements ModelRuntime {
 
   async setup(): Promise<SetupStatus> {
     await mkdir(this.paths.root, { recursive: true });
-    const [prerequisites, disk, health] = await Promise.all([
-      this.installer.prerequisites(),
-      statfs(this.paths.root),
-      this.engine.health(AbortSignal.timeout(1_000)),
-    ]);
+    const [prerequisites, disk, health, tracksBytes, referencesBytes] =
+      await Promise.all([
+        this.installer.prerequisites(),
+        statfs(this.paths.root),
+        this.engine.health(AbortSignal.timeout(1_000)),
+        directoryBytes(this.paths.tracksRoot()),
+        directoryBytes(this.paths.referencesRoot()),
+      ]);
     const installation = this.installations.get(
       ACE_STEP_MANIFEST.engineId,
       ACE_STEP_MANIFEST.modelId,
     );
+    const stored = storedModelState(installation);
 
     let engine: SetupStatus["engine"];
     if (!installation) {
@@ -148,6 +186,22 @@ export class LocalModelRuntime implements ModelRuntime {
         ? { selectedModelId: installation.modelId }
         : {}),
       freeDiskBytes: Number(disk.bavail) * Number(disk.bsize),
+      mediaLibraryBytes: tracksBytes + referencesBytes,
+      model: {
+        engineId: ACE_STEP_MANIFEST.engineId,
+        modelId: ACE_STEP_MANIFEST.modelId,
+        displayName: ACE_STEP_MANIFEST.displayName,
+        installStatus: installation?.installStatus ?? "not_installed",
+        repository: ACE_STEP_MANIFEST.repository,
+        ref: ACE_STEP_MANIFEST.ref,
+        commit: ACE_STEP_MANIFEST.commit,
+        license: ACE_STEP_MANIFEST.license,
+        bytesOnDisk: installation?.bytesOnDisk ?? 0,
+        progress: stored.progress,
+        ...(stored.benchmark ? { benchmark: stored.benchmark } : {}),
+        fallbackModelId: ACE_STEP_MANIFEST.fallbackModelIds[0],
+        fallbackLmModelId: ACE_STEP_MANIFEST.fallbackLmModelIds[0],
+      },
     };
   }
 

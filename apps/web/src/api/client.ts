@@ -117,6 +117,13 @@ type BenchmarkResult = InferResponseType<
   RpcClient["api"]["setup"]["benchmark"]["$post"],
   200
 >;
+type StorageResult = InferResponseType<
+  RpcClient["api"]["settings"]["storage"]["$get"],
+  200
+>;
+type StorageCleanupInput = InferRequestType<
+  RpcClient["api"]["settings"]["storage"]["cleanup"]["$post"]
+>["json"];
 type ConversationListResult = InferResponseType<
   RpcClient["api"]["conversations"]["$get"],
   200
@@ -206,6 +213,20 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     async benchmarkModel(): Promise<BenchmarkResult> {
       return unwrap(await rpc.api.setup.benchmark.$post());
+    },
+
+    async getStorage(): Promise<StorageResult> {
+      return unwrap(await rpc.api.settings.storage.$get());
+    },
+
+    async cleanupStorage(
+      categories: StorageCleanupInput["categories"],
+    ): Promise<StorageResult> {
+      return unwrap(
+        await rpc.api.settings.storage.cleanup.$post({
+          json: { categories },
+        }),
+      );
     },
 
     async listConversations(): Promise<ConversationListResult> {

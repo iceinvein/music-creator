@@ -123,4 +123,52 @@ export interface SetupStatus {
   mpsAvailable: boolean;
   selectedModelId?: string;
   freeDiskBytes: number;
+  mediaLibraryBytes: number;
+  model: {
+    engineId: string;
+    modelId: string;
+    displayName: string;
+    installStatus:
+      | "not_installed"
+      | "pending"
+      | "installing"
+      | "ready"
+      | "failed";
+    repository: string;
+    ref: string;
+    commit: string;
+    license: string;
+    bytesOnDisk: number;
+    progress: ModelInstallProgress[];
+    benchmark?: ModelBenchmark;
+    fallbackModelId: string;
+    fallbackLmModelId: string;
+  };
+}
+
+export interface ModelInstallProgress {
+  sequence: number;
+  stage: string;
+  message: string;
+  createdAt: number;
+}
+
+export interface ModelBenchmark {
+  modelId: string;
+  audioSeconds: number;
+  elapsedSeconds: number;
+  realtimeFactor: number;
+}
+
+export type StorageCleanupCategory = "logs" | "temporary" | "trash";
+
+export interface StorageStatus {
+  dataDirectory: string;
+  logsDirectory: string;
+  totalBytes: number;
+  modelBytes: number;
+  mediaBytes: number;
+  logsBytes: number;
+  temporaryBytes: number;
+  trashBytes: number;
 }

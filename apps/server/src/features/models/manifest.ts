@@ -1,6 +1,8 @@
 export const ACE_STEP_MANIFEST = {
   engineId: "ace-step",
+  displayName: "ACE-Step 1.5 Turbo",
   repository: "https://github.com/ace-step/ACE-Step-1.5.git",
+  license: "MIT",
   ref: "v0.1.8",
   commit: "dce621408bee8c31b4fcf4811682eb9359e1bc94",
   python: "3.12",

@@ -30,6 +30,7 @@ describe("server foundation", () => {
       uvCommand: "uv",
       ffmpegCommand: "ffmpeg",
       ffprobeCommand: "ffprobe",
+      engine: "ace-step",
     });
   });
 
@@ -39,6 +40,15 @@ describe("server foundation", () => {
     ).toThrow("MUSIC_CREATOR_PORT");
     expect(() => loadServerConfig({ MUSIC_CREATOR_PORT: "70000" })).toThrow(
       "MUSIC_CREATOR_PORT",
+    );
+  });
+
+  it("accepts only known engine implementations", () => {
+    expect(loadServerConfig({ MUSIC_CREATOR_ENGINE: "fake" }).engine).toBe(
+      "fake",
+    );
+    expect(() => loadServerConfig({ MUSIC_CREATOR_ENGINE: "remote" })).toThrow(
+      "MUSIC_CREATOR_ENGINE",
     );
   });
 });

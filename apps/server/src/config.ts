@@ -6,6 +6,7 @@ export interface ServerConfig {
   uvCommand: string;
   ffmpegCommand: string;
   ffprobeCommand: string;
+  engine: "ace-step" | "fake";
 }
 
 export function loadServerConfig(
@@ -13,10 +14,16 @@ export function loadServerConfig(
 ): ServerConfig {
   const portValue = env.MUSIC_CREATOR_PORT ?? "3001";
   const port = Number(portValue);
+  const engine = env.MUSIC_CREATOR_ENGINE ?? "ace-step";
 
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new Error(
       `MUSIC_CREATOR_PORT must be an integer between 1 and 65535, received "${portValue}".`,
+    );
+  }
+  if (engine !== "ace-step" && engine !== "fake") {
+    throw new Error(
+      `MUSIC_CREATOR_ENGINE must be "ace-step" or "fake", received "${engine}".`,
     );
   }
 
@@ -28,5 +35,6 @@ export function loadServerConfig(
     uvCommand: env.MUSIC_CREATOR_UV_COMMAND ?? "uv",
     ffmpegCommand: env.MUSIC_CREATOR_FFMPEG_COMMAND ?? "ffmpeg",
     ffprobeCommand: env.MUSIC_CREATOR_FFPROBE_COMMAND ?? "ffprobe",
+    engine,
   };
 }

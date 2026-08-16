@@ -91,6 +91,21 @@ export function setupFixture(
     engine: "stopped",
     mpsAvailable: true,
     freeDiskBytes: 100_000_000_000,
+    mediaLibraryBytes: 0,
+    model: {
+      engineId: "ace-step",
+      modelId: "acestep-v15-turbo",
+      displayName: "ACE-Step 1.5 Turbo",
+      installStatus: "not_installed",
+      repository: "https://github.com/ace-step/ACE-Step-1.5.git",
+      ref: "v0.1.8",
+      commit: "dce621408bee8c31b4fcf4811682eb9359e1bc94",
+      license: "MIT",
+      bytesOnDisk: 0,
+      progress: [],
+      fallbackModelId: "acestep-v15-sft",
+      fallbackLmModelId: "acestep-5Hz-lm-0.6B",
+    },
     ...overrides,
   };
 }

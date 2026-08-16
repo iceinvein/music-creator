@@ -98,6 +98,30 @@ export class ManagedPaths {
     );
   }
 
+  stagingRoot(): string {
+    return this.insideRoot("staging");
+  }
+
+  referencesRoot(): string {
+    return this.insideRoot("references");
+  }
+
+  runtimeRoot(): string {
+    return this.insideRoot("runtime");
+  }
+
+  engineOutputRoot(): string {
+    return this.insideRoot("engine-output");
+  }
+
+  logsDirectory(): string {
+    return this.insideRoot("logs");
+  }
+
+  tracksRoot(): string {
+    return this.insideRoot("tracks");
+  }
+
   private insideRoot(...segments: string[]): string {
     return this.assertManaged(join(this.root, ...segments));
   }

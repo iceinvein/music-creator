@@ -15,6 +15,7 @@ function stableFilters(filters: TrackListInput): TrackListInput {
 
 export const queryKeys = {
   setup: ["setup"] as const,
+  storage: ["storage"] as const,
   conversations: ["conversations"] as const,
   conversation: (conversationId: string) =>
     ["conversation", conversationId] as const,
@@ -31,6 +32,11 @@ export function createApiQueryOptions(client: ApiClient = apiClient) {
       queryOptions({
         queryKey: queryKeys.setup,
         queryFn: () => client.getSetup(),
+      }),
+    storage: () =>
+      queryOptions({
+        queryKey: queryKeys.storage,
+        queryFn: () => client.getStorage(),
       }),
     conversations: () =>
       queryOptions({
