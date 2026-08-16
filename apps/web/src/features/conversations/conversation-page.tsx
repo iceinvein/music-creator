@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Radio, RefreshCw } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { apiQueryOptions } from "@/api/query-options";
 import { GenerationComposer } from "@/features/generation/generation-composer";
@@ -18,6 +19,30 @@ export function ConversationPage() {
   const { conversationId = "" } = useParams<{ conversationId: string }>();
   const conversation = useQuery(apiQueryOptions.conversation(conversationId));
   const stream = useConversationEvents(conversationId, conversation.data);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const previousContentCount = useRef(0);
+  const contentCount =
+    Object.keys(stream.messages).length +
+    Object.keys(stream.jobs).length +
+    Object.keys(stream.tracks).length;
+
+  useEffect(() => {
+    const messageList =
+      pageRef.current?.querySelector<HTMLDivElement>(".message-list");
+    if (!messageList) return;
+    const distanceFromBottom =
+      messageList.scrollHeight - messageList.scrollTop - messageList.clientHeight;
+    const shouldFollowLatest =
+      previousContentCount.current === 0 || distanceFromBottom < 320;
+    previousContentCount.current = contentCount;
+    if (!shouldFollowLatest) return;
+
+    messageList.scrollTop = messageList.scrollHeight;
+    const frame = requestAnimationFrame(() => {
+      messageList.scrollTop = messageList.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [contentCount, conversationId]);
 
   if (conversation.isPending) {
     return (
@@ -45,7 +70,7 @@ export function ConversationPage() {
   }
 
   return (
-    <div className="conversation-page">
+    <div ref={pageRef} className="conversation-page">
       <header className="conversation-header">
         <div>
           <p className="eyebrow">Conversation</p>

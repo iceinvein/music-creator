@@ -9,6 +9,7 @@ import {
   generationEvent,
   jobFixture,
   jobId,
+  trackFixture,
 } from "@/test/mock-api";
 import { renderProductionApp } from "@/test/render";
 
@@ -181,6 +182,20 @@ describe("conversation page", () => {
       );
     });
     expect(await within(progress).findByText("42%")).toBeVisible();
+
+    act(() => {
+      eventSource().emit(
+        "track.created",
+        generationEvent({
+          sequence: 10,
+          type: "track.created",
+          payload: { jobId, track: trackFixture() },
+        }),
+      );
+    });
+    expect(
+      await screen.findByRole("button", { name: "Play Silver Static" }),
+    ).toBeVisible();
   });
 
   it("shows actionable bounded failures and retries the generation", async () => {

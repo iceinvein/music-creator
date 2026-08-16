@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PlaybackProvider } from "@/features/player/playback-provider";
 
 export function createAppQueryClient(testing = false): QueryClient {
   return new QueryClient({
@@ -32,10 +33,12 @@ export function AppProviders({
 
   return (
     <QueryClientProvider client={client}>
-      <TooltipProvider delay={500}>
-        {children}
-        <Toaster position="top-right" />
-      </TooltipProvider>
+      <PlaybackProvider>
+        <TooltipProvider delay={500}>
+          {children}
+          <Toaster position="top-right" />
+        </TooltipProvider>
+      </PlaybackProvider>
     </QueryClientProvider>
   );
 }

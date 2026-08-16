@@ -1,10 +1,8 @@
 import {
-  AudioLines,
   CirclePlus,
   Cpu,
   Library,
   Menu,
-  Pause,
   Settings,
   Sparkles,
 } from "lucide-react";
@@ -18,12 +16,8 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { ConversationList } from "@/features/conversations/conversation-list";
+import { GlobalPlayer } from "@/features/player/global-player";
 import { cn } from "@/lib/utils";
 
 interface NavigationItem {
@@ -87,52 +81,6 @@ function Brand() {
       </span>
       <span>Music Creator</span>
     </NavLink>
-  );
-}
-
-function SignalRibbon() {
-  return (
-    <svg
-      className="signal-ribbon"
-      viewBox="0 0 640 36"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <path
-        className="signal-ribbon__shadow"
-        d="M0 18 C22 18 24 8 40 8 S59 27 76 27 98 13 114 13 134 23 151 23 174 4 192 4 210 31 228 31 251 12 269 12 289 25 307 25 330 7 349 7 368 29 387 29 410 15 430 15 451 22 470 22 491 5 511 5 531 30 550 30 572 12 591 12 615 18 640 18"
-      />
-      <path
-        className="signal-ribbon__line"
-        d="M0 18 C22 18 24 8 40 8 S59 27 76 27 98 13 114 13 134 23 151 23 174 4 192 4 210 31 228 31 251 12 269 12 289 25 307 25 330 7 349 7 368 29 387 29 410 15 430 15 451 22 470 22 491 5 511 5 531 30 550 30 572 12 591 12 615 18 640 18"
-      />
-    </svg>
-  );
-}
-
-function GlobalPlayer() {
-  return (
-    <section className="global-player" aria-label="Now playing">
-      <div className="player-track">
-        <div className="player-track__art" aria-hidden="true">
-          <AudioLines size={18} />
-        </div>
-        <div className="player-track__copy">
-          <span>Nothing playing</span>
-          <small>Your generated tracks stay ready here</small>
-        </div>
-      </div>
-      <Tooltip>
-        <TooltipTrigger className="player-control" aria-label="Play" disabled>
-          <Pause size={16} fill="currentColor" />
-        </TooltipTrigger>
-        <TooltipContent>Choose a track to play</TooltipContent>
-      </Tooltip>
-      <div className="player-signal">
-        <SignalRibbon />
-        <span className="timecode">0:00</span>
-      </div>
-    </section>
   );
 }
 

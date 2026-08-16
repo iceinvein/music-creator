@@ -48,6 +48,19 @@ export interface GenerationDraft {
   sourceInfluence: number;
 }
 
+export interface GenerationDraftPrefill {
+  prompt?: string;
+  mode?: GenerationMode;
+  composition?: CompositionType;
+  durationPreset?: DurationPreset;
+  durationSeconds?: number;
+  bpm?: string;
+  key?: string;
+  timeSignature?: string;
+  seed?: string;
+  modelId?: string;
+}
+
 export type GenerationDraftField =
   | "bpm"
   | "key"
@@ -115,6 +128,46 @@ const initialDraft: GenerationDraft = {
   modelId: "acestep-v15-turbo",
   sourceInfluence: 0.65,
 };
+
+function draftFromNavigation(state: unknown): GenerationDraftPrefill | undefined {
+  if (!state || typeof state !== "object" || !("generationDraft" in state)) {
+    return undefined;
+  }
+  const candidate = state.generationDraft;
+  if (!candidate || typeof candidate !== "object") return undefined;
+
+  const value = candidate as Record<string, unknown>;
+  const mode = value.mode;
+  const composition = value.composition;
+  const preset = value.durationPreset;
+  return {
+    ...(typeof value.prompt === "string" ? { prompt: value.prompt } : {}),
+    ...(mode === "create" || mode === "inspired" || mode === "remix"
+      ? { mode }
+      : {}),
+    ...(composition === "instrumental" || composition === "song"
+      ? { composition }
+      : {}),
+    ...(preset === "60" ||
+    preset === "180" ||
+    preset === "300" ||
+    preset === "600" ||
+    preset === "custom"
+      ? { durationPreset: preset }
+      : {}),
+    ...(typeof value.durationSeconds === "number" &&
+    Number.isFinite(value.durationSeconds)
+      ? { durationSeconds: value.durationSeconds }
+      : {}),
+    ...(typeof value.bpm === "string" ? { bpm: value.bpm } : {}),
+    ...(typeof value.key === "string" ? { key: value.key } : {}),
+    ...(typeof value.timeSignature === "string"
+      ? { timeSignature: value.timeSignature }
+      : {}),
+    ...(typeof value.seed === "string" ? { seed: value.seed } : {}),
+    ...(typeof value.modelId === "string" ? { modelId: value.modelId } : {}),
+  };
+}
 
 function draftReducer(
   state: GenerationDraft,
@@ -280,6 +333,7 @@ export function GenerationComposer({
   conversationId?: string;
 }) {
   const location = useLocation();
+  const navigationDraft = draftFromNavigation(location.state);
   const jobFromNavigation =
     location.state &&
     typeof location.state === "object" &&
@@ -287,7 +341,10 @@ export function GenerationComposer({
     typeof location.state.activeJobId === "string"
       ? location.state.activeJobId
       : undefined;
-  const [draft, dispatch] = useReducer(draftReducer, initialDraft);
+  const [draft, dispatch] = useReducer(draftReducer, {
+    ...initialDraft,
+    ...navigationDraft,
+  });
   const [errors, setErrors] = useState<GenerationValidationErrors>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
