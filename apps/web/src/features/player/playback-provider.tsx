@@ -21,6 +21,7 @@ export interface PlaybackContextValue {
   setVolume(value: number): void;
   next(): void;
   previous(): void;
+  remove(trackId: string): void;
 }
 
 const PlaybackContext = createContext<PlaybackContextValue | undefined>(
@@ -98,6 +99,21 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const next = () => move(1);
   const previous = () => move(-1);
+  const remove = (trackId: string) => {
+    setQueue((currentQueue) =>
+      currentQueue.filter((track) => track.id !== trackId),
+    );
+    if (currentTrack?.id !== trackId) return;
+
+    const audio = audioRef.current;
+    audio?.pause();
+    audio?.removeAttribute("src");
+    audio?.load();
+    setCurrentTrack(undefined);
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+  };
 
   return (
     <PlaybackContext.Provider
@@ -114,6 +130,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         setVolume,
         next,
         previous,
+        remove,
       }}
     >
       {children}

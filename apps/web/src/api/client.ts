@@ -305,6 +305,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
       );
     },
 
+    async deleteTrackPermanently(id: string): Promise<void> {
+      await unwrap<void>(
+        await rpc.api.tracks[":id"].permanent.$delete({ param: { id } }),
+      );
+    },
+
     trackAudioUrl(id: string, format: "wav" | "mp3" = "mp3"): string {
       return rpc.api.tracks[":id"].audio[":format"].$path({
         param: { id, format },

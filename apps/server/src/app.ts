@@ -62,7 +62,7 @@ export function createApp(dependencies: AppDependencies) {
       "/api/conversations",
       createConversationRoutes(dependencies.database),
     )
-    .route("/api/tracks", createCatalogueRoutes(dependencies.database))
+    .route("/api/tracks", createCatalogueRoutes(dependencies.database, paths))
     .route("/api/tracks", createMediaRoutes(dependencies.database, paths))
     .route(
       "/api/references",

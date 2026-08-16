@@ -1,21 +1,33 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Track } from "@music-creator/domain";
 import { createDatabase, migrateDatabase } from "@music-creator/database";
 import { createApp } from "../src/app";
+import { ManagedPaths } from "../src/features/media/managed-paths";
 import { seedTrack } from "./fixtures";
 
 let sqlite: Database;
 let database: ReturnType<typeof createDatabase>;
 let app: ReturnType<typeof createApp>;
+let dataDirectory: string;
+let paths: ManagedPaths;
 
 beforeEach(() => {
   sqlite = new Database(":memory:");
   database = createDatabase(sqlite);
   migrateDatabase(database);
-  app = createApp({ database });
+  dataDirectory = mkdtempSync(join(tmpdir(), "music-creator-resources-"));
+  paths = new ManagedPaths(dataDirectory);
+  app = createApp({ database, paths });
 });
 
-afterEach(() => sqlite.close());
+afterEach(() => {
+  sqlite.close();
+  rmSync(dataDirectory, { recursive: true, force: true });
+});
 
 describe("resource API", () => {
   it("creates, lists, loads, and archives a conversation", async () => {
@@ -76,6 +88,56 @@ describe("resource API", () => {
         await app.request(`/api/tracks/${track.id}/restore`, { method: "POST" })
       ).status,
     ).toBe(200);
+  });
+
+  it("permanently deletes only tracks that are already in trash", async () => {
+    const track = seedTrack(database, { title: "Disposable master" });
+    const trackDirectory = paths.trackDirectory(track.id);
+    mkdirSync(trackDirectory, { recursive: true });
+    writeFileSync(paths.trackMaster(track.id), "wav fixture");
+    writeFileSync(paths.trackPlayback(track.id), "mp3 fixture");
+
+    expect(
+      (
+        await app.request(`/api/tracks/${track.id}/permanent`, {
+          method: "DELETE",
+        })
+      ).status,
+    ).toBe(404);
+
+    await app.request(`/api/tracks/${track.id}`, { method: "DELETE" });
+    expect(
+      (
+        await app.request(`/api/tracks/${track.id}/permanent`, {
+          method: "DELETE",
+        })
+      ).status,
+    ).toBe(204);
+    expect(existsSync(trackDirectory)).toBe(false);
+    expect(
+      (
+        await app.request(`/api/tracks/${track.id}/restore`, { method: "POST" })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("continues a catalogue query from the returned cursor", async () => {
+    seedTrack(database, { title: "Aerial" });
+    seedTrack(database, { title: "Bloom" });
+    seedTrack(database, { title: "Cinder" });
+
+    const first = (await (
+      await app.request("/api/tracks?sort=title&limit=1")
+    ).json()) as { items: Track[]; nextCursor?: string };
+    expect(first.items.map((track) => track.title)).toEqual(["Aerial"]);
+    expect(first.nextCursor).toBe(first.items[0]?.id);
+
+    const second = (await (
+      await app.request(
+        `/api/tracks?sort=title&limit=1&cursor=${first.nextCursor}`,
+      )
+    ).json()) as { items: Track[]; nextCursor?: string };
+    expect(second.items.map((track) => track.title)).toEqual(["Bloom"]);
   });
 
   it("returns actionable validation errors", async () => {

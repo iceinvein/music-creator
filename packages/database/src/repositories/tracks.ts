@@ -13,10 +13,12 @@ import {
   asc,
   desc,
   eq,
+  gt,
   gte,
   isNotNull,
   isNull,
   like,
+  lt,
   lte,
   max,
   sql,
@@ -129,12 +131,52 @@ export class TrackRepository {
       conditions.push(lte(tracks.createdAt, filters.createdBefore));
     }
 
+    if (filters.cursor) {
+      const cursor = this.database
+        .select()
+        .from(tracks)
+        .where(eq(tracks.id, filters.cursor))
+        .get();
+
+      if (!cursor) {
+        conditions.push(sql`0`);
+      } else if (filters.sort === "newest") {
+        conditions.push(
+          sql`(${lt(tracks.createdAt, cursor.createdAt)} or (${eq(tracks.createdAt, cursor.createdAt)} and ${lt(tracks.id, cursor.id)}))`,
+        );
+      } else if (filters.sort === "oldest") {
+        conditions.push(
+          sql`(${gt(tracks.createdAt, cursor.createdAt)} or (${eq(tracks.createdAt, cursor.createdAt)} and ${gt(tracks.id, cursor.id)}))`,
+        );
+      } else if (filters.sort === "title") {
+        conditions.push(
+          sql`(${gt(tracks.title, cursor.title)} or (${eq(tracks.title, cursor.title)} and ${gt(tracks.id, cursor.id)}))`,
+        );
+      } else if (filters.sort === "duration") {
+        conditions.push(
+          sql`(${gt(tracks.durationSeconds, cursor.durationSeconds)} or (${eq(tracks.durationSeconds, cursor.durationSeconds)} and ${gt(tracks.id, cursor.id)}))`,
+        );
+      } else if (cursor.lastPlayedAt === null) {
+        conditions.push(
+          sql`${isNull(tracks.lastPlayedAt)} and (${lt(tracks.createdAt, cursor.createdAt)} or (${eq(tracks.createdAt, cursor.createdAt)} and ${lt(tracks.id, cursor.id)}))`,
+        );
+      } else {
+        conditions.push(
+          sql`(${lt(tracks.lastPlayedAt, cursor.lastPlayedAt)} or ${isNull(tracks.lastPlayedAt)} or (${eq(tracks.lastPlayedAt, cursor.lastPlayedAt)} and (${lt(tracks.createdAt, cursor.createdAt)} or (${eq(tracks.createdAt, cursor.createdAt)} and ${lt(tracks.id, cursor.id)}))))`,
+        );
+      }
+    }
+
     const order = {
       newest: [desc(tracks.createdAt), desc(tracks.id)],
       oldest: [asc(tracks.createdAt), asc(tracks.id)],
       title: [asc(tracks.title), asc(tracks.id)],
       duration: [asc(tracks.durationSeconds), asc(tracks.id)],
-      recently_played: [desc(tracks.lastPlayedAt), desc(tracks.createdAt)],
+      recently_played: [
+        desc(tracks.lastPlayedAt),
+        desc(tracks.createdAt),
+        desc(tracks.id),
+      ],
     }[filters.sort];
 
     const rows = this.database
@@ -403,5 +445,15 @@ export class TrackRepository {
       .run();
 
     return this.get(id);
+  }
+
+  deletePermanently(id: string): boolean {
+    return (
+      this.database
+        .delete(tracks)
+        .where(and(eq(tracks.id, id), isNotNull(tracks.trashedAt)))
+        .returning({ id: tracks.id })
+        .get() !== undefined
+    );
   }
 }
