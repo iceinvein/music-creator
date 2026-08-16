@@ -59,8 +59,7 @@ it("replays missed events, then emits heartbeats", async () => {
   });
 
   const response = await app.request(
-    `/api/conversations/${conversation.id}/events`,
-    { headers: { "Last-Event-ID": "1" } },
+    `/api/conversations/${conversation.id}/events?after=1`,
   );
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toContain("text/event-stream");

@@ -20,7 +20,9 @@ export function createGenerationEventRoutes(
     if (!conversations.get(conversationId)) {
       return context.json({ code: "CONVERSATION_NOT_FOUND" as const }, 404);
     }
-    const parsedLastId = Number(context.req.header("Last-Event-ID") ?? "0");
+    const parsedLastId = Number(
+      context.req.header("Last-Event-ID") ?? context.req.query("after") ?? "0",
+    );
     let cursor =
       Number.isSafeInteger(parsedLastId) && parsedLastId >= 0 ? parsedLastId : 0;
 

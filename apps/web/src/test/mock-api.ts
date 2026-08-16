@@ -1,5 +1,6 @@
 import type {
   GenerationEvent,
+  JobSummary,
   Message,
   SetupStatus,
   Track,
@@ -50,6 +51,18 @@ export function assistantStreamingMessageFixture(): Message {
     status: "streaming",
     createdAt: 1_785_000_000_000,
     updatedAt: 1_785_000_000_000,
+  };
+}
+
+export function jobFixture(overrides: Partial<JobSummary> = {}): JobSummary {
+  return {
+    id: jobId,
+    conversationId,
+    assistantMessageId: assistantStreamingMessageFixture().id,
+    status: "queued",
+    stage: "queued",
+    createdAt: 1_785_000_000_000,
+    ...overrides,
   };
 }
 
