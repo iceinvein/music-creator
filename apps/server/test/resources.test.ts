@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Track } from "@music-creator/domain";
@@ -67,6 +67,18 @@ describe("resource API", () => {
     );
     expect(await list.json()).toMatchObject({ items: [{ id: track.id }] });
 
+    const detail = await app.request(`/api/tracks/${track.id}`);
+    expect(await detail.json()).toMatchObject({
+      id: track.id,
+      generationMode: "inspired",
+      prompt: "Nocturnal UK garage with clipped drums",
+      modelId: "test-model",
+      seed: 4_242,
+      reference: { originalName: "reference.wav" },
+      generationElapsedSeconds: 4,
+      generatedAt: track.createdAt,
+    });
+
     const updated = await app.request(`/api/tracks/${track.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -91,11 +103,12 @@ describe("resource API", () => {
   });
 
   it("permanently deletes only tracks that are already in trash", async () => {
-    const track = seedTrack(database, { title: "Disposable master" });
+    const track = await seedTrack({
+      database,
+      paths,
+      title: "Disposable master",
+    });
     const trackDirectory = paths.trackDirectory(track.id);
-    mkdirSync(trackDirectory, { recursive: true });
-    writeFileSync(paths.trackMaster(track.id), "wav fixture");
-    writeFileSync(paths.trackPlayback(track.id), "mp3 fixture");
 
     expect(
       (

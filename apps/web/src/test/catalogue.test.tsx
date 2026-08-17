@@ -45,6 +45,9 @@ const trackDetail: TrackDetail = {
     },
   ],
   files: { wavBytes: 52_428_800, mp3Bytes: 7_340_032 },
+  generatedAt: silverStatic.createdAt,
+  generationStartedAt: silverStatic.createdAt - 4_000,
+  generationElapsedSeconds: 4,
   lastPlayedAt: silverStatic.createdAt + 60_000,
 };
 
@@ -58,6 +61,24 @@ beforeEach(() => {
   vi.spyOn(apiClient, "trashTrack").mockResolvedValue();
   vi.spyOn(apiClient, "restoreTrack").mockResolvedValue(silverStatic as never);
   vi.spyOn(apiClient, "deleteTrackPermanently").mockResolvedValue();
+  vi.spyOn(apiClient, "emptyTrash").mockResolvedValue({
+    deletedTrackIds: [silverStatic.id],
+    skippedTrackIds: [],
+    failures: [],
+    summary: {
+      dataDirectory: "/data",
+      logsDirectory: "/data/logs",
+      totalBytes: 0,
+      modelBytes: 0,
+      referenceBytes: 0,
+      trackBytes: 0,
+      stagingBytes: 0,
+      mediaBytes: 0,
+      logsBytes: 0,
+      temporaryBytes: 0,
+      trashBytes: 0,
+    },
+  });
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
     this: HTMLMediaElement,
@@ -176,6 +197,8 @@ describe("catalogue detail and trash", () => {
     expect(within(sheet).getByText("Half-time opening, bright drop, restrained outro.")).toBeVisible();
     expect(within(sheet).getByText("acestep-v15-turbo")).toBeVisible();
     expect(within(sheet).getByText("4242")).toBeVisible();
+    expect(within(sheet).getByText("Inspired By")).toBeVisible();
+    expect(within(sheet).getByText("4.0 seconds")).toBeVisible();
     expect(within(sheet).getByText("night-drive.wav")).toBeVisible();
     expect(within(sheet).getByRole("link", { name: "Open conversation" })).toHaveAttribute(
       "href",
@@ -209,9 +232,9 @@ describe("catalogue detail and trash", () => {
     expect(apiClient.restoreTrack).toHaveBeenCalledWith(trackId);
 
     await user.click(screen.getByRole("button", { name: "Delete Silver Static permanently" }));
-    expect(apiClient.deleteTrackPermanently).not.toHaveBeenCalled();
+    expect(apiClient.emptyTrash).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Delete permanently" }));
-    expect(apiClient.deleteTrackPermanently).toHaveBeenCalledWith(trackId);
+    expect(apiClient.emptyTrash).toHaveBeenCalledWith([trackId]);
   });
 
   it("stops and removes the current track when it is permanently deleted", async () => {
@@ -228,5 +251,28 @@ describe("catalogue detail and trash", () => {
       within(screen.getByRole("region", { name: "Now playing" })).getByText("Nothing playing"),
     ).toBeVisible();
     expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+  });
+
+  it("keeps a failed deletion visible with a diagnostic and retry action", async () => {
+    vi.mocked(apiClient.listTracks).mockResolvedValue({
+      items: [
+        {
+          ...silverStatic,
+          trashedAt: Date.now(),
+          deletionStatus: "deletion_failed",
+          deletionDiagnosticId: "MC-AB12CD34",
+        },
+      ],
+    } as never);
+    const user = userEvent.setup();
+    renderProductionApp({ route: "/catalogue/trash" });
+
+    expect(await screen.findByText(/Deletion needs attention/)).toBeVisible();
+    expect(screen.getByText(/MC-AB12CD34/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Restore Silver Static" })).toBeDisabled();
+    await user.click(
+      screen.getByRole("button", { name: "Retry permanent deletion of Silver Static" }),
+    );
+    expect(screen.getByRole("button", { name: "Delete permanently" })).toBeVisible();
   });
 });

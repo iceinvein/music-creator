@@ -68,6 +68,7 @@ export function SettingsPage() {
     onSuccess: (nextStorage, category) => {
       queryClient.setQueryData(queryKeys.storage, nextStorage);
       setMessage(`${cleanupDetails[category].label} cleared.`);
+      setConfirming(undefined);
       if (category === "trash") {
         void queryClient.invalidateQueries({ queryKey: ["tracks"] });
       }
@@ -85,7 +86,9 @@ export function SettingsPage() {
 
   const storageRows = [
     { label: "Models", bytes: storage.modelBytes, className: "is-model" },
-    { label: "Media library", bytes: storage.mediaBytes, className: "is-media" },
+    { label: "Tracks", bytes: storage.trackBytes, className: "is-media" },
+    { label: "References", bytes: storage.referenceBytes, className: "is-media" },
+    { label: "Trash", bytes: storage.trashBytes, className: "is-media" },
     { label: "Runtime logs", bytes: storage.logsBytes, className: "is-logs" },
     { label: "Temporary", bytes: storage.temporaryBytes, className: "is-temporary" },
   ];
@@ -205,17 +208,22 @@ export function SettingsPage() {
             </div>
           ) : null}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirming(undefined)}>Cancel</Button>
+            <Button
+              variant="outline"
+              disabled={cleanupMutation.isPending}
+              onClick={() => setConfirming(undefined)}
+            >
+              Cancel
+            </Button>
             <Button
               variant="destructive"
               disabled={cleanupMutation.isPending}
               onClick={() => {
                 if (!confirming) return;
                 cleanupMutation.mutate(confirming);
-                setConfirming(undefined);
               }}
             >
-              Clear selected data
+              {cleanupMutation.isPending ? "Clearing…" : "Clear selected data"}
             </Button>
           </DialogFooter>
         </DialogContent>

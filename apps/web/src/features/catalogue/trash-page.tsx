@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { apiClient, type TrackListInput } from "@/api/client";
+import { apiClient, ApiError, type TrackListInput } from "@/api/client";
 import { apiQueryOptions, queryKeys } from "@/api/query-options";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,13 +51,28 @@ export function TrashPage() {
   });
   const deleteMutation = useMutation({
     mutationFn: (track: Track) =>
-      apiClient.deleteTrackPermanently(track.id).then(() => track),
-    onSuccess: (track) => {
-      playback.remove(track.id);
-      setMessage(`${track.title} was permanently deleted.`);
+      apiClient.emptyTrash([track.id]).then((result) => ({ result, track })),
+    onSuccess: ({ result, track }) => {
+      if (result.deletedTrackIds.includes(track.id)) {
+        playback.remove(track.id);
+        setMessage(`${track.title} was permanently deleted.`);
+        setConfirmingTrack(undefined);
+      } else if (result.failures[0]) {
+        setMessage(
+          `${result.failures[0].message} Diagnostic ID: ${result.failures[0].diagnosticId}`,
+        );
+      } else {
+        setMessage(`${track.title} was not deleted because it is no longer in Trash.`);
+        setConfirmingTrack(undefined);
+      }
       refresh(track.id);
     },
-    onError: () => setMessage("The track could not be permanently deleted."),
+    onError: (error) =>
+      setMessage(
+        error instanceof ApiError
+          ? `${error.message}${error.diagnosticId ? ` Diagnostic ID: ${error.diagnosticId}` : ""}`
+          : "The track could not be permanently deleted.",
+      ),
   });
 
   const tracks = (tracksQuery.data?.items ?? []) as Track[];
@@ -95,11 +110,24 @@ export function TrashPage() {
               <div className="trash-ledger__identity">
                 <strong>{track.title}</strong>
                 <p>{formatPlaybackTime(track.durationSeconds)} · trashed {trashedDate(track)}</p>
+                {track.deletionStatus === "deletion_failed" ? (
+                  <p role="alert">
+                    Deletion needs attention
+                    {track.deletionDiagnosticId
+                      ? ` · diagnostic ${track.deletionDiagnosticId}`
+                      : ""}
+                  </p>
+                ) : track.deletionStatus === "deleting" ? (
+                  <p role="status">Deletion in progress…</p>
+                ) : null}
               </div>
               <div className="trash-ledger__actions">
                 <Button
                   variant="outline"
-                  disabled={restoreMutation.isPending && restoreMutation.variables?.id === track.id}
+                  disabled={
+                    track.deletionStatus !== undefined ||
+                    (restoreMutation.isPending && restoreMutation.variables?.id === track.id)
+                  }
                   aria-label={`Restore ${track.title}`}
                   onClick={() => restoreMutation.mutate(track)}
                 >
@@ -107,11 +135,21 @@ export function TrashPage() {
                 </Button>
                 <Button
                   variant="destructive"
-                  disabled={deleteMutation.isPending && deleteMutation.variables?.id === track.id}
-                  aria-label={`Delete ${track.title} permanently`}
+                  disabled={
+                    track.deletionStatus === "deleting" ||
+                    (deleteMutation.isPending && deleteMutation.variables?.id === track.id)
+                  }
+                  aria-label={
+                    track.deletionStatus === "deletion_failed"
+                      ? `Retry permanent deletion of ${track.title}`
+                      : `Delete ${track.title} permanently`
+                  }
                   onClick={() => setConfirmingTrack(track)}
                 >
-                  <Trash2 aria-hidden="true" /> Delete permanently
+                  <Trash2 aria-hidden="true" />
+                  {track.deletionStatus === "deletion_failed"
+                    ? "Retry deletion"
+                    : "Delete permanently"}
                 </Button>
               </div>
             </li>
@@ -140,21 +178,26 @@ export function TrashPage() {
             <p className="eyebrow">Second confirmation</p>
             <DialogTitle>Delete {confirmingTrack?.title} permanently?</DialogTitle>
             <DialogDescription>
-              This removes the catalogue record. It cannot be restored after this step.
+              This removes the managed WAV, MP3, and catalogue record. It cannot be restored after this step.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmingTrack(undefined)}>Cancel</Button>
+            <Button
+              variant="outline"
+              disabled={deleteMutation.isPending}
+              onClick={() => setConfirmingTrack(undefined)}
+            >
+              Cancel
+            </Button>
             <Button
               variant="destructive"
               disabled={deleteMutation.isPending}
               onClick={() => {
                 if (!confirmingTrack) return;
                 deleteMutation.mutate(confirmingTrack);
-                setConfirmingTrack(undefined);
               }}
             >
-              Delete permanently
+              {deleteMutation.isPending ? "Deleting…" : "Delete permanently"}
             </Button>
           </DialogFooter>
         </DialogContent>

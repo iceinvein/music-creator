@@ -57,6 +57,19 @@ function readable(value: unknown): string {
   return String(value);
 }
 
+const generationModeLabels = {
+  create: "Create",
+  inspired: "Inspired By",
+  remix: "Remix",
+} as const;
+
+function formatGenerationTime(seconds?: number): string {
+  if (seconds === undefined) return "Not recorded";
+  if (seconds < 60) return `${seconds.toFixed(1)} seconds`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${Math.round(seconds % 60)}s`;
+}
+
 export function TrackDetailSheet({
   trackId,
   returnSearch,
@@ -90,7 +103,7 @@ export function TrackDetailSheet({
   const settings = track
     ? Object.entries(track.parameters).filter(
         ([key, value]) =>
-          !["conversationId", "prompt", "referenceId"].includes(key) &&
+          !["conversationId", "prompt", "referenceId", "mode"].includes(key) &&
           value !== undefined,
       )
     : [];
@@ -160,7 +173,10 @@ export function TrackDetailSheet({
                 <dl className="detail-facts">
                   <div><dt>Engine</dt><dd>{track.engineId}</dd></div>
                   <div><dt>Model</dt><dd>{track.modelId}</dd></div>
+                  <div><dt>Mode</dt><dd>{generationModeLabels[track.generationMode]}</dd></div>
                   <div><dt>Seed</dt><dd>{track.seed ?? "Automatic"}</dd></div>
+                  <div><dt>Generated</dt><dd>{formatDate(track.generatedAt)}</dd></div>
+                  <div><dt>Generation time</dt><dd>{formatGenerationTime(track.generationElapsedSeconds)}</dd></div>
                   {settings.map(([key, value]) => (
                     <div key={key}><dt>{key.replaceAll(/([A-Z])/g, " $1")}</dt><dd>{readable(value)}</dd></div>
                   ))}
@@ -169,7 +185,7 @@ export function TrackDetailSheet({
 
               <section className="detail-section">
                 <p className="detail-section__label">Source relationship</p>
-                <h2>{track.reference ? "Reference audio" : "Original generation"}</h2>
+                <h2>{track.reference ? `${generationModeLabels[track.generationMode]} reference` : "No reference audio"}</h2>
                 {track.reference ? (
                   <div className="reference-record">
                     <FileAudio aria-hidden="true" />
@@ -177,7 +193,7 @@ export function TrackDetailSheet({
                     <span>{track.reference.durationSeconds}s</span>
                   </div>
                 ) : (
-                  <p className="detail-muted">This track has no source reference.</p>
+                  <p className="detail-muted">No reference audio was used for this generation.</p>
                 )}
                 <Link className="detail-conversation-link" to={`/chat/${track.conversationId}`}>
                   <ExternalLink aria-hidden="true" /> Open conversation
@@ -199,7 +215,7 @@ export function TrackDetailSheet({
               </section>
 
               <section className="detail-section detail-timestamps">
-                <div><CalendarClock aria-hidden="true" /><span>Created</span><strong>{formatDate(track.createdAt)}</strong></div>
+                <div><CalendarClock aria-hidden="true" /><span>Generated</span><strong>{formatDate(track.generatedAt)}</strong></div>
                 <div><CalendarClock aria-hidden="true" /><span>Last played</span><strong>{formatDate(track.lastPlayedAt)}</strong></div>
               </section>
             </div>

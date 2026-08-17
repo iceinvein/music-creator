@@ -15,6 +15,8 @@ type ConversationSeedTrack = Omit<
   | "referenceId"
   | "seed"
   | "trashedAt"
+  | "deletionStatus"
+  | "deletionDiagnosticId"
 > & {
   genre?: string | undefined;
   bpm?: number | undefined;
@@ -23,6 +25,8 @@ type ConversationSeedTrack = Omit<
   referenceId?: string | undefined;
   seed?: number | undefined;
   trashedAt?: number | undefined;
+  deletionStatus?: "deleting" | "deletion_failed" | undefined;
+  deletionDiagnosticId?: string | undefined;
 };
 
 export interface ConversationStreamSeed {
@@ -74,6 +78,8 @@ export function seedConversationStreamState(
         referenceId,
         seed,
         trashedAt,
+        deletionStatus,
+        deletionDiagnosticId,
         ...requiredTrack
       } = track;
       const normalisedTrack: Track = {
@@ -85,6 +91,10 @@ export function seedConversationStreamState(
         ...(referenceId === undefined ? {} : { referenceId }),
         ...(seed === undefined ? {} : { seed }),
         ...(trashedAt === undefined ? {} : { trashedAt }),
+        ...(deletionStatus === undefined ? {} : { deletionStatus }),
+        ...(deletionDiagnosticId === undefined
+          ? {}
+          : { deletionDiagnosticId }),
       };
       return [normalisedTrack.id, normalisedTrack];
     }),

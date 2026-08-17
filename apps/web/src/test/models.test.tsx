@@ -50,6 +50,9 @@ const storage = {
   logsDirectory: "/Users/studio/Music Creator/data/logs",
   totalBytes: 15 * 1024 ** 3,
   modelBytes: 12 * 1024 ** 3,
+  referenceBytes: 512 * 1024 ** 2,
+  trackBytes: 1.875 * 1024 ** 3,
+  stagingBytes: 256 * 1024 ** 2,
   mediaBytes: 2.5 * 1024 ** 3,
   logsBytes: 128 * 1024 ** 2,
   temporaryBytes: 256 * 1024 ** 2,
@@ -153,7 +156,9 @@ describe("Settings", () => {
     expect(screen.getByText("15.0 GB")).toBeVisible();
     const ledger = screen.getByRole("region", { name: "Managed data" });
     expect(within(ledger).getByText("Models")).toBeVisible();
-    expect(within(ledger).getByText("Media library")).toBeVisible();
+    expect(within(ledger).getByText("Tracks")).toBeVisible();
+    expect(within(ledger).getByText("References")).toBeVisible();
+    expect(within(ledger).getByText("Trash")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Clear runtime logs" }));
     expect(apiClient.cleanupStorage).not.toHaveBeenCalled();

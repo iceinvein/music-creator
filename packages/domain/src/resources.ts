@@ -46,6 +46,8 @@ export interface Track {
   playCount: number;
   createdAt: number;
   trashedAt?: number;
+  deletionStatus?: "deleting" | "deletion_failed";
+  deletionDiagnosticId?: string;
 }
 
 export interface Conversation {
@@ -111,6 +113,9 @@ export interface TrackDetail extends Track {
     wavBytes: number;
     mp3Bytes: number;
   };
+  generatedAt: number;
+  generationStartedAt?: number;
+  generationElapsedSeconds?: number;
   lastPlayedAt?: number;
 }
 
@@ -167,8 +172,27 @@ export interface StorageStatus {
   logsDirectory: string;
   totalBytes: number;
   modelBytes: number;
+  referenceBytes: number;
+  trackBytes: number;
+  stagingBytes: number;
   mediaBytes: number;
   logsBytes: number;
   temporaryBytes: number;
   trashBytes: number;
+}
+
+export type StorageSummary = StorageStatus;
+
+export interface CleanupFailure {
+  trackId: string;
+  code: "STORAGE_DELETE_FAILED";
+  message: string;
+  diagnosticId: string;
+}
+
+export interface CleanupResult {
+  deletedTrackIds: string[];
+  skippedTrackIds: string[];
+  failures: CleanupFailure[];
+  summary: StorageSummary;
 }

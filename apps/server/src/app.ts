@@ -17,6 +17,8 @@ import { ManagedPaths } from "./features/media/managed-paths";
 import { createMediaRoutes } from "./features/media/routes";
 import { createReferenceRoutes } from "./features/references/routes";
 import { createSettingsRoutes } from "./features/settings/routes";
+import { StorageService } from "./features/storage/cleanup";
+import { createStorageRoutes } from "./features/storage/routes";
 import { LocalModelRuntime } from "./features/models/runtime";
 import { createModelRoutes, type ModelRuntime } from "./features/models/routes";
 import { ACE_STEP_MANIFEST } from "./features/models/manifest";
@@ -56,6 +58,11 @@ export function createApp(dependencies: AppDependencies) {
     engine,
     notifier: eventNotifier,
   });
+  const storageService = new StorageService({
+    database: dependencies.database,
+    paths,
+    logger: dependencies.logger ?? noopDiagnosticLogger,
+  });
 
   const app = new Hono()
     .route("/api/health", healthRoutes)
@@ -79,9 +86,13 @@ export function createApp(dependencies: AppDependencies) {
       "/api/conversations",
       createConversationRoutes(dependencies.database),
     )
-    .route("/api/tracks", createCatalogueRoutes(dependencies.database, paths))
+    .route(
+      "/api/tracks",
+      createCatalogueRoutes(dependencies.database, paths, storageService),
+    )
     .route("/api/tracks", createMediaRoutes(dependencies.database, paths))
     .route("/api/settings", createSettingsRoutes(dependencies.database, paths))
+    .route("/api/storage", createStorageRoutes(storageService))
     .route(
       "/api/references",
       createReferenceRoutes(dependencies.database, paths, media),

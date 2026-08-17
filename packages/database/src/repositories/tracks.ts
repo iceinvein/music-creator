@@ -15,12 +15,14 @@ import {
   eq,
   gt,
   gte,
+  inArray,
   isNotNull,
   isNull,
   like,
   lt,
   lte,
   max,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -29,11 +31,11 @@ import {
   generationEvents,
   generationJobs,
   messages,
-  references,
   tags,
   trackTags,
   tracks,
 } from "../schema";
+import { ReferenceRepository } from "./references";
 
 export interface FinalizedTrackInput {
   id: string;
@@ -55,6 +57,17 @@ export interface FinalizedTrackInput {
   parameters: GenerationRequest;
   waveformPeaks: number[];
   createdAt: number;
+}
+
+export interface TrackDeletionRecord {
+  id: string;
+  wavPath: string;
+  mp3Path: string;
+}
+
+export interface MarkTracksDeletingResult {
+  records: TrackDeletionRecord[];
+  skippedTrackIds: string[];
 }
 
 export function toTrack(row: typeof tracks.$inferSelect): Track {
@@ -80,6 +93,12 @@ export function toTrack(row: typeof tracks.$inferSelect): Track {
     playCount: row.playCount,
     createdAt: row.createdAt,
     ...(row.trashedAt === null ? {} : { trashedAt: row.trashedAt }),
+    ...(row.deletionStatus === null
+      ? {}
+      : { deletionStatus: row.deletionStatus }),
+    ...(row.deletionDiagnosticId === null
+      ? {}
+      : { deletionDiagnosticId: row.deletionDiagnosticId }),
   };
 }
 
@@ -335,27 +354,28 @@ export class TrackRepository {
     }
 
     const track = toTrack(result.track);
-    const referenceRow = result.track.referenceId
-      ? this.database
-          .select()
-          .from(references)
-          .where(eq(references.id, result.track.referenceId))
-          .get()
-      : undefined;
-    const reference: Reference | undefined = referenceRow
-      ? {
-          id: referenceRow.id,
-          originalName: referenceRow.originalName,
-          mimeType: referenceRow.mimeType,
-          durationSeconds: referenceRow.durationSeconds,
-          createdAt: referenceRow.createdAt,
-        }
+    const reference: Reference | undefined = result.track.referenceId
+      ? new ReferenceRepository(this.database).getPublic(result.track.referenceId)
       : undefined;
     const parameters = JSON.parse(result.job.requestJson) as GenerationRequest;
     const error =
       result.job.errorCode && result.job.errorMessage
-        ? { code: result.job.errorCode, message: result.job.errorMessage }
+        ? {
+            code: result.job.errorCode,
+            message: result.job.errorMessage,
+            ...(result.job.errorAction
+              ? { action: result.job.errorAction }
+              : {}),
+            ...(result.job.errorDiagnosticId
+              ? { diagnosticId: result.job.errorDiagnosticId }
+              : {}),
+          }
         : undefined;
+    const generatedAt = result.job.finishedAt ?? result.track.createdAt;
+    const generationElapsedSeconds =
+      result.job.startedAt === null || result.job.finishedAt === null
+        ? undefined
+        : Math.max((result.job.finishedAt - result.job.startedAt) / 1_000, 0);
 
     return {
       ...track,
@@ -375,6 +395,13 @@ export class TrackRepository {
         wavBytes: Bun.file(result.track.wavPath).size,
         mp3Bytes: Bun.file(result.track.mp3Path).size,
       },
+      generatedAt,
+      ...(result.job.startedAt === null
+        ? {}
+        : { generationStartedAt: result.job.startedAt }),
+      ...(generationElapsedSeconds === undefined
+        ? {}
+        : { generationElapsedSeconds }),
       ...(result.track.lastPlayedAt === null
         ? {}
         : { lastPlayedAt: result.track.lastPlayedAt }),
@@ -430,7 +457,11 @@ export class TrackRepository {
     return (
       this.database
         .update(tracks)
-        .set({ trashedAt: Date.now() })
+        .set({
+          trashedAt: Date.now(),
+          deletionStatus: null,
+          deletionDiagnosticId: null,
+        })
         .where(and(eq(tracks.id, id), isNull(tracks.trashedAt)))
         .returning({ id: tracks.id })
         .get() !== undefined
@@ -441,7 +472,13 @@ export class TrackRepository {
     this.database
       .update(tracks)
       .set({ trashedAt: null })
-      .where(and(eq(tracks.id, id), isNotNull(tracks.trashedAt)))
+      .where(
+        and(
+          eq(tracks.id, id),
+          isNotNull(tracks.trashedAt),
+          isNull(tracks.deletionStatus),
+        ),
+      )
       .run();
 
     return this.get(id);
@@ -456,11 +493,91 @@ export class TrackRepository {
       .map(({ id }) => id);
   }
 
+  trashedMedia(): TrackDeletionRecord[] {
+    return this.database
+      .select({ id: tracks.id, wavPath: tracks.wavPath, mp3Path: tracks.mp3Path })
+      .from(tracks)
+      .where(isNotNull(tracks.trashedAt))
+      .all();
+  }
+
+  markDeleting(ids: string[]): MarkTracksDeletingResult {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) {
+      return { records: [], skippedTrackIds: [] };
+    }
+
+    return this.database.transaction((transaction) => {
+      const candidates = transaction
+        .select({ id: tracks.id, wavPath: tracks.wavPath, mp3Path: tracks.mp3Path })
+        .from(tracks)
+        .where(
+          and(
+            inArray(tracks.id, uniqueIds),
+            isNotNull(tracks.trashedAt),
+            or(
+              isNull(tracks.deletionStatus),
+              eq(tracks.deletionStatus, "deletion_failed"),
+            ),
+          ),
+        )
+        .all();
+      const candidateIds = candidates.map(({ id }) => id);
+
+      if (candidateIds.length > 0) {
+        transaction
+          .update(tracks)
+          .set({ deletionStatus: "deleting", deletionDiagnosticId: null })
+          .where(inArray(tracks.id, candidateIds))
+          .run();
+      }
+
+      const selected = new Set(candidateIds);
+      return {
+        records: candidates,
+        skippedTrackIds: uniqueIds.filter((id) => !selected.has(id)),
+      };
+    });
+  }
+
+  resetDeleting(ids: string[]): void {
+    if (ids.length === 0) return;
+    this.database
+      .update(tracks)
+      .set({ deletionStatus: null, deletionDiagnosticId: null })
+      .where(
+        and(
+          inArray(tracks.id, ids),
+          eq(tracks.deletionStatus, "deleting"),
+        ),
+      )
+      .run();
+  }
+
+  markDeletionFailed(id: string, diagnosticId: string): void {
+    this.database
+      .update(tracks)
+      .set({
+        deletionStatus: "deletion_failed",
+        deletionDiagnosticId: diagnosticId,
+      })
+      .where(
+        and(eq(tracks.id, id), eq(tracks.deletionStatus, "deleting")),
+      )
+      .run();
+  }
+
   deletePermanently(id: string): boolean {
     return (
       this.database
         .delete(tracks)
-        .where(and(eq(tracks.id, id), isNotNull(tracks.trashedAt)))
+        .where(
+          and(
+            eq(tracks.id, id),
+            isNotNull(tracks.trashedAt),
+            eq(tracks.deletionStatus, "deleting"),
+          ),
+        )
         .returning({ id: tracks.id })
         .get() !== undefined
     );

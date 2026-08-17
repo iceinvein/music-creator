@@ -157,6 +157,10 @@ export const tracks = sqliteTable(
     lastPlayedAt: integer("last_played_at"),
     createdAt: integer("created_at").notNull(),
     trashedAt: integer("trashed_at"),
+    deletionStatus: text("deletion_status", {
+      enum: ["deleting", "deletion_failed"],
+    }),
+    deletionDiagnosticId: text("deletion_diagnostic_id"),
   },
   (table) => [
     uniqueIndex("tracks_job_uq").on(table.jobId),

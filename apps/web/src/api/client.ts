@@ -118,7 +118,14 @@ type BenchmarkResult = InferResponseType<
   200
 >;
 type StorageResult = InferResponseType<
-  RpcClient["api"]["settings"]["storage"]["$get"],
+  RpcClient["api"]["storage"]["$get"],
+  200
+>;
+type EmptyTrashInput = InferRequestType<
+  RpcClient["api"]["storage"]["empty-trash"]["$post"]
+>["json"];
+type EmptyTrashResult = InferResponseType<
+  RpcClient["api"]["storage"]["empty-trash"]["$post"],
   200
 >;
 type StorageCleanupInput = InferRequestType<
@@ -216,7 +223,13 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     async getStorage(): Promise<StorageResult> {
-      return unwrap(await rpc.api.settings.storage.$get());
+      return unwrap(await rpc.api.storage.$get());
+    },
+
+    async emptyTrash(ids: EmptyTrashInput["ids"]): Promise<EmptyTrashResult> {
+      return unwrap(
+        await rpc.api.storage["empty-trash"].$post({ json: { ids } }),
+      );
     },
 
     async cleanupStorage(

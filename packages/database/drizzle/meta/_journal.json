@@ -15,6 +15,13 @@
       "when": 1786932349323,
       "tag": "0001_spooky_elektra",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1786936652014,
+      "tag": "0002_fearless_randall",
+      "breakpoints": true
     }
   ]
 }

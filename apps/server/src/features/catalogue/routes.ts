@@ -1,11 +1,15 @@
-import { rm } from "node:fs/promises";
 import { TrackRepository, type AppDatabase } from "@music-creator/database";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import type { ManagedPaths } from "../media/managed-paths";
+import { StorageService } from "../storage/cleanup";
 import { trackFiltersSchema, trackPatchSchema } from "./schemas";
 
-export function createCatalogueRoutes(database: AppDatabase, paths: ManagedPaths) {
+export function createCatalogueRoutes(
+  database: AppDatabase,
+  paths: ManagedPaths,
+  storage = new StorageService({ database, paths }),
+) {
   const tracks = new TrackRepository(database);
   return new Hono()
     .get(
@@ -65,10 +69,11 @@ export function createCatalogueRoutes(database: AppDatabase, paths: ManagedPaths
         return context.json({ code: "TRACK_NOT_FOUND" as const }, 404);
       }
 
-      await rm(paths.trackDirectory(trackId), { recursive: true, force: true });
-      const deleted = tracks.deletePermanently(trackId);
-      return deleted
+      const result = await storage.emptyTrash([trackId]);
+      return result.deletedTrackIds.includes(trackId)
         ? context.body(null, 204)
-        : context.json({ code: "TRACK_NOT_FOUND" as const }, 404);
+        : result.failures.length > 0
+          ? context.json(result.failures[0]!, 500)
+          : context.json({ code: "TRACK_NOT_FOUND" as const }, 404);
     });
 }
