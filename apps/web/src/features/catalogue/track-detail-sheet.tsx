@@ -83,7 +83,15 @@ export function TrackDetailSheet({
   const isCurrent = playback.currentTrack?.id === trackId;
   const isPlaying = isCurrent && playback.isPlaying;
 
-  const close = () => navigate(`/catalogue${returnSearch}`, { replace: true });
+  const close = () => {
+    navigate(`/catalogue${returnSearch}`, { replace: true });
+    requestAnimationFrame(() => {
+      const trigger = [
+        ...document.querySelectorAll<HTMLAnchorElement>("[data-track-detail-id]"),
+      ].find((element) => element.dataset.trackDetailId === trackId);
+      trigger?.focus();
+    });
+  };
   const togglePlayback = () => {
     if (!track) return;
     if (isPlaying) playback.pause();

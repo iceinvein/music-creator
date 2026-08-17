@@ -5,13 +5,37 @@ import {
   type RouteObject,
   useRouteError,
 } from "react-router";
+import { lazy, Suspense, type ReactNode } from "react";
 import { AppShell } from "@/components/app-shell";
-import { CataloguePage } from "@/features/catalogue/catalogue-page";
 import { TrashPage } from "@/features/catalogue/trash-page";
 import { ConversationPage } from "@/features/conversations/conversation-page";
-import { ModelsPage } from "@/features/models/models-page";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { ChatPage } from "@/routes/chat-page";
+
+const CataloguePage = lazy(() =>
+  import("@/features/catalogue/catalogue-page").then((module) => ({
+    default: module.CataloguePage,
+  })),
+);
+const ModelsPage = lazy(() =>
+  import("@/features/models/models-page").then((module) => ({
+    default: module.ModelsPage,
+  })),
+);
+
+function DeferredRoute({ children }: { children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="route-loading" role="status">
+          Opening local workspace…
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 
 function RouteErrorPage() {
   const error = useRouteError();
@@ -37,10 +61,31 @@ export const appRoutes: RouteObject[] = [
     children: [
       { index: true, element: <ChatPage /> },
       { path: "chat/:conversationId", element: <ConversationPage /> },
-      { path: "catalogue", element: <CataloguePage /> },
+      {
+        path: "catalogue",
+        element: (
+          <DeferredRoute>
+            <CataloguePage />
+          </DeferredRoute>
+        ),
+      },
       { path: "catalogue/trash", element: <TrashPage /> },
-      { path: "catalogue/:trackId", element: <CataloguePage /> },
-      { path: "models", element: <ModelsPage /> },
+      {
+        path: "catalogue/:trackId",
+        element: (
+          <DeferredRoute>
+            <CataloguePage />
+          </DeferredRoute>
+        ),
+      },
+      {
+        path: "models",
+        element: (
+          <DeferredRoute>
+            <ModelsPage />
+          </DeferredRoute>
+        ),
+      },
       { path: "settings", element: <SettingsPage /> },
     ],
   },

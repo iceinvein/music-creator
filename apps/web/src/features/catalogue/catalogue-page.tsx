@@ -1,15 +1,20 @@
 import type { Track } from "@music-creator/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Library, Plus, Trash2 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { apiClient, type TrackListInput } from "@/api/client";
 import { apiQueryOptions, queryKeys } from "@/api/query-options";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { CatalogueFilters } from "./catalogue-filters";
-import { TrackDetailSheet } from "./track-detail-sheet";
 import { TrackList } from "./track-list";
+
+const TrackDetailSheet = lazy(() =>
+  import("./track-detail-sheet").then((module) => ({
+    default: module.TrackDetailSheet,
+  })),
+);
 
 const filterNames = [
   "search",
@@ -42,7 +47,7 @@ export function CataloguePage() {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [message, setMessage] = useState<string>();
-  const filters = filtersFrom(params);
+  const filters = { ...filtersFrom(params), limit: "50" } as TrackListInput;
   const tracksQuery = useQuery(apiQueryOptions.tracks(filters));
   const tracks = (tracksQuery.data?.items ?? []) as Track[];
 
@@ -174,11 +179,19 @@ export function CataloguePage() {
       )}
 
       {trackId ? (
-        <TrackDetailSheet
-          trackId={trackId}
-          returnSearch={search}
-          onTrash={(track) => trashMutation.mutate(track)}
-        />
+        <Suspense
+          fallback={
+            <div className="catalogue-loading" role="status">
+              Opening master record…
+            </div>
+          }
+        >
+          <TrackDetailSheet
+            trackId={trackId}
+            returnSearch={search}
+            onTrash={(track) => trashMutation.mutate(track)}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

@@ -89,6 +89,9 @@ export function AppShell() {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#workspace-content">
+        Skip to workspace
+      </a>
       <aside className="studio-rail">
         <Brand />
         <Navigation />
@@ -117,7 +120,7 @@ export function AppShell() {
         </Sheet>
       </header>
 
-      <main className="workspace-content">
+      <main id="workspace-content" className="workspace-content" tabIndex={-1}>
         <Outlet />
       </main>
 

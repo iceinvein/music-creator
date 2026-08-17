@@ -1,4 +1,6 @@
-import type { JobSummary, Message } from "@music-creator/domain";
+import type { JobSummary, Message, Track } from "@music-creator/domain";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useRef } from "react";
 import { StatusAnnouncer } from "@/components/status-announcer";
 import { GenerationProgress } from "@/features/generation/generation-progress";
 import { TrackCard } from "@/features/player/track-card";
@@ -23,7 +25,57 @@ function jobsByAssistantMessage(
   );
 }
 
+interface MessageRow {
+  message: Message;
+  job?: JobSummary;
+  track?: Track;
+  prompt?: string;
+  repeatedFailure: boolean;
+}
+
+function ConversationMessage({
+  row,
+  tracks,
+  elapsedSeconds,
+}: {
+  row: MessageRow;
+  tracks: Track[];
+  elapsedSeconds: Record<string, number>;
+}) {
+  const { message, job, track, prompt, repeatedFailure } = row;
+  return (
+    <>
+      {message.role === "assistant" ? (
+        <span className="conversation-message__signal" aria-hidden="true">
+          <span />
+        </span>
+      ) : null}
+      <article aria-label={message.role === "user" ? "You" : "Music Creator"}>
+        {message.content && !repeatedFailure ? (
+          <p className="conversation-message__copy">{message.content}</p>
+        ) : null}
+        {job ? (
+          <GenerationProgress
+            job={job}
+            {...(elapsedSeconds[job.id] === undefined
+              ? {}
+              : { elapsedSeconds: elapsedSeconds[job.id] })}
+          />
+        ) : null}
+        {track ? (
+          <TrackCard
+            track={track}
+            queue={tracks}
+            {...(prompt === undefined ? {} : { prompt })}
+          />
+        ) : null}
+      </article>
+    </>
+  );
+}
+
 export function MessageList({ state }: { state: ConversationStreamState }) {
+  const scrollElement = useRef<HTMLDivElement>(null);
   const messages = chronologicalMessages(state.messages);
   const jobs = jobsByAssistantMessage(state.jobs);
   const tracks = Object.values(state.tracks).sort(
@@ -32,61 +84,92 @@ export function MessageList({ state }: { state: ConversationStreamState }) {
   const tracksByJob = Object.fromEntries(
     tracks.map((track) => [track.jobId, track]),
   );
+  let latestPrompt: string | undefined;
+  const rows: MessageRow[] = messages.map((message) => {
+    const prompt = latestPrompt;
+    if (message.role === "user") latestPrompt = message.content;
+    const job = jobs[message.id];
+    const track = job ? tracksByJob[job.id] : undefined;
+    const repeatedFailure =
+      job?.status === "failed" &&
+      job.error?.message !== undefined &&
+      job.error.message === message.content;
+    return {
+      message,
+      ...(job === undefined ? {} : { job }),
+      ...(track === undefined ? {} : { track }),
+      ...(prompt === undefined ? {} : { prompt }),
+      repeatedFailure,
+    };
+  });
+  const shouldVirtualize = rows.length > 200;
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollElement.current,
+    estimateSize: () => 148,
+    overscan: 8,
+    enabled: shouldVirtualize,
+  });
+  const virtualRows = shouldVirtualize ? virtualizer.getVirtualItems() : [];
 
   return (
     <>
       <StatusAnnouncer jobs={Object.values(state.jobs)} />
-      <ol className="message-list" aria-label="Conversation messages">
-        {messages.map((message, index) => {
-          const job = jobs[message.id];
-          const track = job ? tracksByJob[job.id] : undefined;
-          const prompt = messages
-            .slice(0, index)
-            .reverse()
-            .find((candidate) => candidate.role === "user")?.content;
-          const repeatedFailure =
-            job?.status === "failed" &&
-            job.error?.message !== undefined &&
-            job.error.message === message.content;
-          return (
-            <li
-              key={message.id}
-              className={`conversation-message conversation-message--${message.role}`}
-            >
-              {message.role === "assistant" ? (
-                <span
-                  className="conversation-message__signal"
-                  aria-hidden="true"
+      <div ref={scrollElement} className="message-list">
+        <ol
+          className={`message-list__items${shouldVirtualize ? " is-virtualized" : ""}`}
+          aria-label="Conversation messages"
+          data-virtualized={String(shouldVirtualize)}
+          {...(shouldVirtualize
+            ? {
+                style: {
+                  height: `${virtualizer.getTotalSize()}px`,
+                  position: "relative" as const,
+                },
+              }
+            : {})}
+        >
+          {shouldVirtualize
+            ? virtualRows.map((virtualRow) => {
+                const row = rows[virtualRow.index];
+                if (!row) return null;
+                return (
+                  <li
+                    key={row.message.id}
+                    ref={virtualizer.measureElement}
+                    data-index={virtualRow.index}
+                    className={`conversation-message conversation-message--${row.message.role}`}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                  >
+                    <ConversationMessage
+                      row={row}
+                      tracks={tracks}
+                      elapsedSeconds={state.elapsedSeconds}
+                    />
+                  </li>
+                );
+              })
+            : rows.map((row, index) => (
+                <li
+                  key={row.message.id}
+                  data-index={index}
+                  className={`conversation-message conversation-message--${row.message.role}`}
                 >
-                  <span />
-                </span>
-              ) : null}
-              <article
-                aria-label={message.role === "user" ? "You" : "Music Creator"}
-              >
-                {message.content && !repeatedFailure ? (
-                  <p className="conversation-message__copy">{message.content}</p>
-                ) : null}
-                {job ? (
-                  <GenerationProgress
-                    job={job}
-                    {...(state.elapsedSeconds[job.id] === undefined
-                      ? {}
-                      : { elapsedSeconds: state.elapsedSeconds[job.id] })}
+                  <ConversationMessage
+                    row={row}
+                    tracks={tracks}
+                    elapsedSeconds={state.elapsedSeconds}
                   />
-                ) : null}
-                {track ? (
-                  <TrackCard
-                    track={track}
-                    queue={tracks}
-                    {...(prompt === undefined ? {} : { prompt })}
-                  />
-                ) : null}
-              </article>
-            </li>
-          );
-        })}
-      </ol>
+                </li>
+              ))}
+        </ol>
+      </div>
     </>
   );
 }

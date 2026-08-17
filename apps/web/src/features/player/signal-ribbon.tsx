@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from "react";
+import { useId, useMemo, type KeyboardEvent } from "react";
 
 export interface SignalRibbonProps {
   peaks: readonly number[];
@@ -17,6 +17,25 @@ export function formatPlaybackTime(seconds: number): string {
 
 const quietPeaks = [0.12, 0.18, 0.1, 0.16, 0.12, 0.2, 0.14, 0.11];
 
+export function waveformPath(
+  peaks: readonly number[],
+  width: number,
+  height: number,
+): string {
+  const midpoint = height / 2;
+  const maximumHalfHeight = Math.max(midpoint - 3, 1);
+  return peaks
+    .map((peak, index) => {
+      const amplitude = Math.min(Math.max(Math.abs(peak), 0.08), 1);
+      const halfHeight = amplitude * maximumHalfHeight;
+      const x = ((index + 0.5) / peaks.length) * width;
+      return `M${x.toFixed(3)} ${(midpoint - halfHeight).toFixed(3)}V${(
+        midpoint + halfHeight
+      ).toFixed(3)}`;
+    })
+    .join("");
+}
+
 export function SignalRibbon({
   peaks,
   currentTime,
@@ -28,6 +47,7 @@ export function SignalRibbon({
   const linesId = useId().replaceAll(":", "");
   const clipId = useId().replaceAll(":", "");
   const values = peaks.length ? peaks : quietPeaks;
+  const peakPath = useMemo(() => waveformPath(values, 100, 36), [values]);
   const safeDuration = Math.max(duration, 0);
   const maximum = Math.max(safeDuration, 1);
   const safeTime = Math.min(Math.max(currentTime, 0), maximum);
@@ -60,21 +80,7 @@ export function SignalRibbon({
         >
           <defs>
             <g id={linesId}>
-              {values.map((peak, index) => {
-                const amplitude = Math.min(Math.max(Math.abs(peak), 0.08), 1);
-                const halfHeight = amplitude * 15;
-                const x = ((index + 0.5) / values.length) * 100;
-                return (
-                  <line
-                    key={`${index}-${peak}`}
-                    data-testid="signal-peak"
-                    x1={x}
-                    x2={x}
-                    y1={18 - halfHeight}
-                    y2={18 + halfHeight}
-                  />
-                );
-              })}
+              <path data-testid="signal-path" d={peakPath} />
             </g>
             <clipPath id={clipId}>
               <rect x="0" y="0" width={playedWidth} height="36" />

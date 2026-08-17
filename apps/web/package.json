@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --bun vite --host 127.0.0.1",
-    "build": "bun --bun vite build",
+    "build": "bun --bun vite build && bun scripts/check-bundle.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
@@ -15,10 +15,11 @@
     "@music-creator/domain": "workspace:*",
     "@music-creator/server": "workspace:*",
     "@tanstack/react-query": "latest",
+    "@tanstack/react-virtual": "^3.14.9",
     "class-variance-authority": "latest",
     "clsx": "latest",
-    "lucide-react": "latest",
     "hono": "latest",
+    "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
     "react-router": "latest",
@@ -26,6 +27,7 @@
     "tailwind-merge": "latest"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
     "@tailwindcss/vite": "latest",
     "@testing-library/jest-dom": "latest",
     "@testing-library/react": "latest",
@@ -34,6 +36,7 @@
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "@vitejs/plugin-react": "latest",
+    "axe-core": "^4.13.0",
     "happy-dom": "latest",
     "tailwindcss": "latest",
     "typescript": "latest",

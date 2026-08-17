@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createTrack } from "./helpers";
+import { createGeneration, createTrack, responseJson } from "./helpers";
 
 test("mobile layout exposes the rail, full-height controls, and compact player", async ({
   page,
@@ -44,8 +44,79 @@ test("mobile layout exposes the rail, full-height controls, and compact player",
 test("catalogue search receives keyboard focus", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chromium");
   await page.goto("/catalogue");
+  const search = page.getByRole("searchbox", { name: "Search catalogue" });
+  await expect(search).toBeVisible();
   await page.keyboard.press("Meta+K");
-  await expect(
-    page.getByRole("searchbox", { name: "Search catalogue" }),
-  ).toBeFocused();
+  await expect(search).toBeFocused();
+});
+
+test("mobile composer, content, and compact player do not overflow or overlap", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile-webkit");
+  await page.goto("/");
+
+  const measurements = await page.evaluate(() => {
+    const composer = document.querySelector(".composer")?.getBoundingClientRect();
+    const content = document
+      .querySelector(".workspace-content")
+      ?.getBoundingClientRect();
+    const player = document.querySelector(".global-player")?.getBoundingClientRect();
+    return {
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      composerBottom: composer?.bottom ?? 0,
+      contentRight: content?.right ?? 0,
+      playerTop: player?.top ?? 0,
+      playerLeft: player?.left ?? 0,
+      playerRight: player?.right ?? 0,
+      viewportWidth: window.innerWidth,
+    };
+  });
+
+  expect(measurements.overflow).toBeLessThanOrEqual(0);
+  expect(measurements.contentRight).toBeLessThanOrEqual(measurements.viewportWidth);
+  expect(measurements.playerLeft).toBeGreaterThanOrEqual(0);
+  expect(measurements.playerRight).toBeLessThanOrEqual(measurements.viewportWidth);
+  expect(measurements.composerBottom).toBeLessThanOrEqual(measurements.playerTop);
+});
+
+test("reduced motion disables ambient, progress, and sheet movement", async ({
+  page,
+  request,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "reduced-motion-chromium");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Advanced controls" }).click();
+  const sheet = page.getByRole("dialog", { name: "Advanced controls" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveCSS("transition-duration", "0s");
+  await sheet.getByRole("button", { name: "Close" }).click();
+
+  const trackTitle = `Reduced motion signal ${Date.now()}`;
+  await createTrack(request, trackTitle);
+  await page.goto(`/catalogue?search=${encodeURIComponent(trackTitle)}`);
+  const signalRibbon = page
+    .getByRole("article", { name: trackTitle })
+    .locator(".signal-ribbon");
+  await expect(signalRibbon).toBeVisible();
+  await expect(signalRibbon).toHaveCSS("animation-name", "none");
+
+  await responseJson(
+    await request.post("/api/test/fake-engine", {
+      data: { pollsBeforeCompletion: 1_000_000, failure: null },
+    }),
+  );
+  const generation = await createGeneration(
+    request,
+    `Reduced motion ${Date.now()}`,
+  );
+  await page.goto(`/chat/${generation.conversationId}`);
+  const meter = page.locator(".generation-progress__signal i").first();
+  await expect(meter).toBeVisible();
+  await expect(meter).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".generation-progress__bar span")).toHaveCSS(
+    "transition-duration",
+    "0s",
+  );
 });

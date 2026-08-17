@@ -56,5 +56,14 @@ export default defineConfig({
         viewport: { width: 390, height: 844 },
       },
     },
+    {
+      name: "reduced-motion-chromium",
+      testMatch: ["**/accessibility.spec.ts", "**/responsive.spec.ts"],
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: "reduce",
+      },
+    },
   ],
 });

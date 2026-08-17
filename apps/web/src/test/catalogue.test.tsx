@@ -100,11 +100,11 @@ afterEach(() => {
 
 describe("catalogue filters", () => {
   it("debounces search by 250ms and keeps every filter in the URL", async () => {
-    vi.useFakeTimers();
     const { router } = renderProductionApp({ route: "/catalogue" });
-    await act(async () => {});
-
-    const search = screen.getByRole("searchbox", { name: "Search catalogue" });
+    const search = await screen.findByRole("searchbox", {
+      name: "Search catalogue",
+    });
+    vi.useFakeTimers();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(search).toHaveFocus();
     fireEvent.change(search, {

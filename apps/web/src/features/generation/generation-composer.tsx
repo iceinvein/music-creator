@@ -356,6 +356,7 @@ export function GenerationComposer({
   );
   const [uploadState, setUploadState] = useState<SampleUploadState>("idle");
   const createdConversationId = useRef<string | undefined>(undefined);
+  const advancedControls = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -595,6 +596,7 @@ export function GenerationComposer({
               </SelectContent>
             </Select>
             <button
+              ref={advancedControls}
               type="button"
               className="composer-chip"
               aria-label="Advanced controls"
@@ -642,7 +644,12 @@ export function GenerationComposer({
         open={panelOpen}
         draft={draft}
         errors={errors}
-        onOpenChange={setPanelOpen}
+        onOpenChange={(open) => {
+          setPanelOpen(open);
+          if (!open) {
+            requestAnimationFrame(() => advancedControls.current?.focus());
+          }
+        }}
         onFieldChange={(field, value) =>
           change({ type: "field", field, value })
         }

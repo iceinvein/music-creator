@@ -153,7 +153,7 @@ describe("signal ribbon", () => {
       />,
     );
 
-    expect(screen.getAllByTestId("signal-peak")).toHaveLength(4);
+    expect(screen.getByTestId("signal-path")).toHaveAttribute("d", expect.stringContaining("M"));
     expect(screen.getByText("0:30 / 2:00")).toBeVisible();
     const slider = screen.getByRole("slider", { name: "Seek Silver Static" });
     slider.focus();

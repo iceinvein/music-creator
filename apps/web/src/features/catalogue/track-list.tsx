@@ -83,7 +83,13 @@ export function TrackList({
                   {isPlaying ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
                 </button>
                 <div className="track-ledger__identity">
-                  <Link to={detailHref} aria-label={track.title}>{track.title}</Link>
+                  <Link
+                    to={detailHref}
+                    aria-label={track.title}
+                    data-track-detail-id={track.id}
+                  >
+                    {track.title}
+                  </Link>
                   <p>
                     <span>{track.genre ?? "Unclassified"}</span>
                     <span>{track.generationMode}</span>
