@@ -34,9 +34,25 @@ function captureJsonFetch(
 ): EngineFetch {
   return async (input, init) => {
     const url = new URL(String(input));
+    const body =
+      init?.body instanceof FormData
+        ? Object.fromEntries(
+            Array.from(init.body.entries(), ([key, value]) => [
+              key,
+              typeof value === "string"
+                ? value
+                : {
+                    name: (value as unknown as File).name,
+                    size: (value as unknown as File).size,
+                  },
+            ]),
+          )
+        : init?.body
+          ? JSON.parse(String(init.body))
+          : undefined;
     calls.push({
       path: url.pathname,
-      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      body,
     });
     return Response.json(responseBody);
   };
@@ -178,11 +194,14 @@ describe("AceStepEngine", () => {
     });
   });
 
-  it("maps Inspired By to global reference conditioning", async () => {
+  it("uploads Inspired By audio for global reference conditioning", async () => {
     const calls: Array<{ path: string; body: unknown }> = [];
+    const outputDirectory = temporaryDirectory();
+    const referencePath = join(outputDirectory, "reference.wav");
+    await Bun.write(referencePath, "reference");
     const engine = new AceStepEngine({
       baseUrl: "http://127.0.0.1:8001",
-      outputDirectory: temporaryDirectory(),
+      outputDirectory,
       fetch: captureJsonFetch(
         calls,
         wrapper({ task_id: "engine-1", status: "queued", queue_position: 1 }),
@@ -196,7 +215,7 @@ describe("AceStepEngine", () => {
         composition: "instrumental",
         durationSeconds: 300,
         quality: "high",
-        referencePath: "/managed/reference.wav",
+        referencePath,
       },
       planFixture,
     );
@@ -207,20 +226,23 @@ describe("AceStepEngine", () => {
         prompt: "Warm tape soul",
         lyrics: "[Instrumental]",
         task_type: "text2music",
-        reference_audio_path: "/managed/reference.wav",
-        audio_duration: 300,
+        reference_audio: { name: "reference.wav", size: 9 },
+        audio_duration: "300",
         audio_format: "wav",
-        thinking: true,
+        thinking: "true",
         lm_backend: "pt",
       },
     });
   });
 
-  it("maps Remix to cover conditioning", async () => {
+  it("uploads Remix audio for cover conditioning", async () => {
     const calls: Array<{ path: string; body: unknown }> = [];
+    const outputDirectory = temporaryDirectory();
+    const sourcePath = join(outputDirectory, "source.wav");
+    await Bun.write(sourcePath, "source");
     const engine = new AceStepEngine({
       baseUrl: "http://127.0.0.1:8001",
-      outputDirectory: temporaryDirectory(),
+      outputDirectory,
       fetch: captureJsonFetch(
         calls,
         wrapper({ task_id: "engine-2", status: "queued", queue_position: 1 }),
@@ -234,7 +256,7 @@ describe("AceStepEngine", () => {
         composition: "song",
         durationSeconds: 180,
         quality: "high",
-        sourcePath: "/managed/source.wav",
+        sourcePath,
         sourceInfluence: 0.65,
         lyrics: "[Verse]\nNew words for a new arrangement",
       },
@@ -244,10 +266,10 @@ describe("AceStepEngine", () => {
     expect(calls[0]).toMatchObject({
       body: {
         task_type: "cover",
-        src_audio_path: "/managed/source.wav",
-        audio_cover_strength: 0.65,
-        audio_duration: 180,
-        thinking: false,
+        src_audio: { name: "source.wav", size: 6 },
+        audio_cover_strength: "0.65",
+        audio_duration: "180",
+        thinking: "false",
       },
     });
   });
@@ -381,6 +403,39 @@ describe("AceStepEngine", () => {
     });
     await expect(engine.health()).resolves.toMatchObject({
       status: "unavailable",
+    });
+  });
+
+  it("keeps FastAPI error details diagnostic-only", async () => {
+    const engine = new AceStepEngine({
+      baseUrl: "http://127.0.0.1:8001",
+      outputDirectory: temporaryDirectory(),
+      fetch: async () =>
+        Response.json(
+          { detail: "Reference audio could not be decoded." },
+          { status: 400 },
+        ),
+    });
+
+    await expect(
+      engine.generate(
+        {
+          mode: "inspired",
+          prompt: "Warm tape soul",
+          composition: "instrumental",
+          durationSeconds: 10,
+          quality: "balanced",
+          referencePath: "/managed/reference.wav",
+        },
+        { ...planFixture, durationSeconds: 10 },
+      ),
+    ).rejects.toMatchObject({
+      code: "ENGINE_API_ERROR",
+      publicMessage: "ACE-Step rejected the request.",
+      details: {
+        status: 400,
+        upstreamMessage: "Reference audio could not be decoded.",
+      },
     });
   });
 });

@@ -7,7 +7,11 @@
     "build": "bun run --sequential --workspaces build",
     "test": "bun run --sequential --workspaces test",
     "typecheck": "bun run --sequential --workspaces typecheck",
-    "check": "bun run typecheck && bun run test"
+    "check": "bun run typecheck && bun run test",
+    "verify": "bash scripts/verify.sh",
+    "smoke:real": "bun apps/server/src/scripts/smoke-real-engine.ts",
+    "start:server": "bun apps/server/dist/index.js",
+    "start:web": "bun --cwd apps/web --bun vite preview --host 127.0.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",

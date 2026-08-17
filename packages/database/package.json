@@ -5,7 +5,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "build": "bun build src/index.ts --target=bun --outdir=dist",
+    "build": "bun build src/index.ts --target=bun --outdir=dist && bun ../../scripts/copy-migrations.ts",
     "test": "bun test",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "cd ../.. && drizzle-kit generate --config packages/database/drizzle.config.ts"

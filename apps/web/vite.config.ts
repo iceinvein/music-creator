@@ -17,6 +17,13 @@ export default defineConfig({
       "/api": "http://127.0.0.1:3001",
     },
   },
+  preview: {
+    port: 4173,
+    strictPort: true,
+    proxy: {
+      "/api": "http://127.0.0.1:3001",
+    },
+  },
   test: {
     environment: "happy-dom",
     globals: true,

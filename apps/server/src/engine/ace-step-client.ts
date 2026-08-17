@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { DomainError } from "@music-creator/domain";
 import { z } from "zod";
 import type {
@@ -72,6 +72,18 @@ const healthResponseSchema = z.object({
   loaded_lm_model: z.string().nullable().optional(),
   message: z.string().optional(),
 });
+
+function upstreamErrorMessage(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const candidate = body as { detail?: unknown; error?: unknown };
+  if (typeof candidate.detail === "string" && candidate.detail.length > 0) {
+    return candidate.detail;
+  }
+  if (typeof candidate.error === "string" && candidate.error.length > 0) {
+    return candidate.error;
+  }
+  return undefined;
+}
 
 export interface AceStepEngineOptions {
   baseUrl: string;
@@ -258,49 +270,64 @@ export class AceStepEngine implements MusicEngine {
       );
     }
 
+    const payload = {
+      prompt: request.prompt,
+      lyrics: outputLyrics(request, plan),
+      task_type: request.mode === "remix" ? "cover" : "text2music",
+      ...(request.sourceInfluence === undefined
+        ? {}
+        : { audio_cover_strength: request.sourceInfluence }),
+      audio_duration: request.durationSeconds,
+      audio_format: "wav",
+      ...(request.bpm ?? plan.bpm ? { bpm: request.bpm ?? plan.bpm } : {}),
+      ...(request.key ?? plan.key
+        ? { key_scale: request.key ?? plan.key }
+        : {}),
+      ...(request.timeSignature ?? plan.timeSignature
+        ? { time_signature: request.timeSignature ?? plan.timeSignature }
+        : {}),
+      vocal_language: request.language ?? plan.language ?? "en",
+      thinking: request.mode !== "remix" && request.quality !== "draft",
+      lm_backend: "pt",
+      inference_steps:
+        request.quality === "draft"
+          ? 4
+          : request.quality === "balanced"
+            ? 8
+            : 12,
+      batch_size: 1,
+      ...(request.seed === undefined
+        ? { use_random_seed: true }
+        : { seed: request.seed, use_random_seed: false }),
+      ...(request.modelId ? { model: request.modelId } : {}),
+    };
+    let body: BodyInit;
+    if (request.referencePath || request.sourcePath) {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(payload)) {
+        if (value !== undefined) form.set(key, String(value));
+      }
+      if (request.referencePath) {
+        form.set(
+          "reference_audio",
+          new File([Bun.file(request.referencePath)], basename(request.referencePath)),
+        );
+      }
+      if (request.sourcePath) {
+        form.set(
+          "src_audio",
+          new File([Bun.file(request.sourcePath)], basename(request.sourcePath)),
+        );
+      }
+      body = form;
+    } else {
+      body = JSON.stringify(payload);
+    }
+
     const result = await this.request(
       "/release_task",
       releaseResponseSchema,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          prompt: request.prompt,
-          lyrics: outputLyrics(request, plan),
-          task_type: request.mode === "remix" ? "cover" : "text2music",
-          ...(request.referencePath
-            ? { reference_audio_path: request.referencePath }
-            : {}),
-          ...(request.sourcePath ? { src_audio_path: request.sourcePath } : {}),
-          ...(request.sourceInfluence === undefined
-            ? {}
-            : { audio_cover_strength: request.sourceInfluence }),
-          audio_duration: request.durationSeconds,
-          audio_format: "wav",
-          ...(request.bpm ?? plan.bpm
-            ? { bpm: request.bpm ?? plan.bpm }
-            : {}),
-          ...(request.key ?? plan.key
-            ? { key_scale: request.key ?? plan.key }
-            : {}),
-          ...(request.timeSignature ?? plan.timeSignature
-            ? { time_signature: request.timeSignature ?? plan.timeSignature }
-            : {}),
-          vocal_language: request.language ?? plan.language ?? "en",
-          thinking: request.mode !== "remix" && request.quality !== "draft",
-          lm_backend: "pt",
-          inference_steps:
-            request.quality === "draft"
-              ? 4
-              : request.quality === "balanced"
-                ? 8
-                : 12,
-          batch_size: 1,
-          ...(request.seed === undefined
-            ? { use_random_seed: true }
-            : { seed: request.seed, use_random_seed: false }),
-          ...(request.modelId ? { model: request.modelId } : {}),
-        }),
-      },
+      { method: "POST", body },
       signal,
     );
 
@@ -380,6 +407,17 @@ export class AceStepEngine implements MusicEngine {
     signal?: AbortSignal,
   ): Promise<T> {
     const { response, body } = await this.fetchJson(path, init, signal);
+    if (!response.ok) {
+      const upstreamMessage = upstreamErrorMessage(body);
+      throw new DomainError(
+        "ENGINE_API_ERROR",
+        "ACE-Step rejected the request.",
+        {
+          status: response.status,
+          ...(upstreamMessage ? { upstreamMessage } : {}),
+        },
+      );
+    }
     const wrapper = responseWrapperSchema.safeParse(body);
     if (!wrapper.success) {
       throw new DomainError(
@@ -387,11 +425,17 @@ export class AceStepEngine implements MusicEngine {
         "ACE-Step returned a malformed response wrapper.",
       );
     }
-    if (!response.ok || wrapper.data.code !== 200 || wrapper.data.error) {
+    if (wrapper.data.code !== 200 || wrapper.data.error) {
       throw new DomainError(
         "ENGINE_API_ERROR",
-        wrapper.data.error ?? "ACE-Step rejected the request.",
-        { status: response.status, code: wrapper.data.code },
+        "ACE-Step rejected the request.",
+        {
+          status: response.status,
+          code: wrapper.data.code,
+          ...(wrapper.data.error
+            ? { upstreamMessage: wrapper.data.error }
+            : {}),
+        },
       );
     }
 
@@ -440,7 +484,9 @@ export class AceStepEngine implements MusicEngine {
         ...init,
         headers: {
           accept: "application/json",
-          ...(init.body ? { "content-type": "application/json" } : {}),
+          ...(init.body && !(init.body instanceof FormData)
+            ? { "content-type": "application/json" }
+            : {}),
           ...init.headers,
         },
         ...(signal ? { signal } : {}),
