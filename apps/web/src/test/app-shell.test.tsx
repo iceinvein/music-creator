@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@/api/client";
@@ -29,5 +29,33 @@ describe("AppShell", () => {
     expect(screen.getByRole("region", { name: "Now playing" })).toBeVisible();
     expect(screen.getByText("Conversation")).toBeVisible();
     expect(await screen.findByText("No conversations yet")).toBeVisible();
+  });
+
+  it("resizes the desktop sidebar with the keyboard and persists its width", () => {
+    vi.spyOn(apiClient, "listConversations").mockResolvedValue({ items: [] });
+    const router = createMemoryRouter([
+      {
+        path: "/",
+        element: <AppShell />,
+        children: [{ index: true, element: <div>Conversation</div> }],
+      },
+    ]);
+    render(
+      <AppProviders>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    );
+
+    const resizeHandle = screen.getByRole("separator", {
+      name: "Resize sidebar",
+    });
+    expect(resizeHandle).toHaveAttribute("aria-valuenow", "272");
+
+    fireEvent.keyDown(resizeHandle, { key: "ArrowRight" });
+
+    expect(resizeHandle).toHaveAttribute("aria-valuenow", "280");
+    expect(window.localStorage.getItem("music-creator.sidebar-width")).toBe(
+      "280",
+    );
   });
 });

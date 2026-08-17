@@ -28,6 +28,7 @@ export function ConversationList({
           key={conversation.id}
           to={`/chat/${conversation.id}`}
           {...(onNavigate === undefined ? {} : { onClick: onNavigate })}
+          title={conversation.title}
           className={({ isActive }) =>
             cn("recent-conversation", isActive && "is-active")
           }

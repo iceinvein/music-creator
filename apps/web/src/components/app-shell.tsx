@@ -6,7 +6,14 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react";
-import { useState, type ComponentType } from "react";
+import {
+  useRef,
+  useState,
+  type ComponentType,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import { NavLink, Outlet } from "react-router";
 import {
   Sheet,
@@ -36,6 +43,37 @@ const utilityNavigation: NavigationItem[] = [
   { label: "Models", href: "/models", icon: Cpu },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
+
+const sidebarWidth = {
+  default: 272,
+  min: 200,
+  max: 360,
+  storageKey: "music-creator.sidebar-width",
+} as const;
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(sidebarWidth.max, Math.max(sidebarWidth.min, width));
+}
+
+function storedSidebarWidth(): number {
+  if (typeof window === "undefined") return sidebarWidth.default;
+  try {
+    const storedWidth = Number(window.localStorage.getItem(sidebarWidth.storageKey));
+    return Number.isFinite(storedWidth) && storedWidth > 0
+      ? clampSidebarWidth(storedWidth)
+      : sidebarWidth.default;
+  } catch {
+    return sidebarWidth.default;
+  }
+}
+
+function persistSidebarWidth(width: number): void {
+  try {
+    window.localStorage.setItem(sidebarWidth.storageKey, String(width));
+  } catch {
+    // The sidebar remains adjustable when browser storage is unavailable.
+  }
+}
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const renderItems = (items: NavigationItem[]) =>
@@ -86,9 +124,62 @@ function Brand() {
 
 export function AppShell() {
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  const [railWidth, setRailWidth] = useState(storedSidebarWidth);
+  const [railResizing, setRailResizing] = useState(false);
+  const railWidthRef = useRef(railWidth);
+  const resizeOrigin = useRef<{ pointerX: number; width: number } | null>(null);
+
+  const updateRailWidth = (width: number, persist = false) => {
+    const nextWidth = clampSidebarWidth(Math.round(width));
+    railWidthRef.current = nextWidth;
+    setRailWidth(nextWidth);
+    if (persist) persistSidebarWidth(nextWidth);
+  };
+
+  const beginRailResize = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeOrigin.current = {
+      pointerX: event.clientX,
+      width: railWidthRef.current,
+    };
+    setRailResizing(true);
+  };
+
+  const moveRailResize = (event: PointerEvent<HTMLDivElement>) => {
+    const origin = resizeOrigin.current;
+    if (!origin) return;
+    updateRailWidth(origin.width + event.clientX - origin.pointerX);
+  };
+
+  const finishRailResize = (event: PointerEvent<HTMLDivElement>) => {
+    if (!resizeOrigin.current) return;
+    resizeOrigin.current = null;
+    setRailResizing(false);
+    persistSidebarWidth(railWidthRef.current);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const resizeRailWithKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 24 : 8;
+    let nextWidth: number | undefined;
+    if (event.key === "ArrowLeft") nextWidth = railWidthRef.current - step;
+    if (event.key === "ArrowRight") nextWidth = railWidthRef.current + step;
+    if (event.key === "Home") nextWidth = sidebarWidth.min;
+    if (event.key === "End") nextWidth = sidebarWidth.max;
+    if (nextWidth === undefined) return;
+    event.preventDefault();
+    updateRailWidth(nextWidth, true);
+  };
 
   return (
-    <div className="app-shell">
+    <div
+      className={cn("app-shell", railResizing && "is-resizing-rail")}
+      style={{ "--studio-rail-width": `${railWidth}px` } as CSSProperties}
+    >
       <a className="skip-link" href="#workspace-content">
         Skip to workspace
       </a>
@@ -99,6 +190,24 @@ export function AppShell() {
           <span className="local-status__light" />
           <span>Local session</span>
         </div>
+        <div
+          className="studio-rail__resize-handle"
+          role="separator"
+          aria-label="Resize sidebar"
+          aria-controls="workspace-content"
+          aria-orientation="vertical"
+          aria-valuemin={sidebarWidth.min}
+          aria-valuemax={sidebarWidth.max}
+          aria-valuenow={railWidth}
+          aria-valuetext={`${railWidth} pixels wide`}
+          tabIndex={0}
+          onDoubleClick={() => updateRailWidth(sidebarWidth.default, true)}
+          onKeyDown={resizeRailWithKeyboard}
+          onPointerDown={beginRailResize}
+          onPointerMove={moveRailResize}
+          onPointerUp={finishRailResize}
+          onPointerCancel={finishRailResize}
+        />
       </aside>
 
       <header className="mobile-header">
