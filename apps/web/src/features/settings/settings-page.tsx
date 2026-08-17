@@ -107,7 +107,11 @@ export function SettingsPage() {
 
       {message ? <p className="model-notice" role="status">{message}</p> : null}
 
-      <section className="storage-ledger" aria-labelledby="storage-ledger-title">
+      <section
+        id="storage"
+        className="storage-ledger"
+        aria-labelledby="storage-ledger-title"
+      >
         <header>
           <div>
             <p className="model-section-label">Storage ledger</p>

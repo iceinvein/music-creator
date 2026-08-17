@@ -6,7 +6,7 @@ import type {
 } from "@music-creator/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, SlidersHorizontal, Square } from "lucide-react";
-import { useReducer, useRef, useState, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-options";
@@ -329,8 +329,10 @@ function generationRequest(
 
 export function GenerationComposer({
   conversationId,
+  terminalJobIds,
 }: {
   conversationId?: string;
+  terminalJobIds?: ReadonlySet<string>;
 }) {
   const location = useLocation();
   const navigationDraft = draftFromNavigation(location.state);
@@ -356,6 +358,20 @@ export function GenerationComposer({
   const createdConversationId = useRef<string | undefined>(undefined);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!activeJobId || !terminalJobIds?.has(activeJobId)) return;
+    setActiveJobId(undefined);
+    if (jobFromNavigation) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [
+    activeJobId,
+    jobFromNavigation,
+    location.pathname,
+    navigate,
+    terminalJobIds,
+  ]);
 
   const change = (action: DraftAction) => {
     dispatch(action);

@@ -182,6 +182,8 @@ describe("conversation page", () => {
       );
     });
     expect(await within(progress).findByText("42%")).toBeVisible();
+    const announcer = document.querySelector('[aria-live="polite"]');
+    expect(announcer).toHaveTextContent("");
 
     act(() => {
       eventSource().emit(
@@ -196,10 +198,16 @@ describe("conversation page", () => {
     expect(
       await screen.findByRole("button", { name: "Play Silver Static" }),
     ).toBeVisible();
+    expect(announcer).toHaveTextContent("Generation completed. Track ready.");
   });
 
   it("shows actionable bounded failures and retries the generation", async () => {
     const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     renderProductionApp({ route: `/chat/${conversationId}` });
     await screen.findByRole("heading", { name: "Warm tape soul" });
 
@@ -220,35 +228,115 @@ describe("conversation page", () => {
           payload: {
             jobId,
             error: {
-              code: "ENGINE_FAILED",
-              message: "The local render stopped unexpectedly.",
-              action: "Restart the model and retry.",
-              diagnosticId: "diag-7a3f",
+              code: "MODEL_UNAVAILABLE",
+              message: "The local music model is unavailable.",
+              action: "Open Models to install or start the local model.",
+              diagnosticId: "MC-7A3F9K2Q",
             },
           },
         }),
       );
     });
 
-    const failure = await screen.findByRole("alert", {
+    const failure = await screen.findByRole("region", {
       name: "Generation failed",
     });
     expect(
-      within(failure).getByText("The local render stopped unexpectedly."),
+      within(failure).getByText("The local music model is unavailable."),
     ).toBeVisible();
     expect(
-      within(failure).getByText("Restart the model and retry."),
+      within(failure).getByText("Open Models to install or start the local model."),
     ).toBeVisible();
-    expect(within(failure).getByText("Diagnostic diag-7a3f")).toBeVisible();
+    expect(within(failure).getByText("Diagnostic MC-7A3F9K2Q")).toBeVisible();
     expect(within(failure).getByRole("link", { name: "Models" })).toHaveAttribute(
       "href",
       "/models",
+    );
+    expect(within(failure).queryByRole("link", { name: "Storage" })).toBeNull();
+
+    await user.click(
+      within(failure).getByRole("button", { name: "Copy details" }),
+    );
+    expect(writeText).toHaveBeenCalledWith(
+      [
+        "Generation failure",
+        "Code: MODEL_UNAVAILABLE",
+        "Diagnostic: MC-7A3F9K2Q",
+        "Cause: The local music model is unavailable.",
+        "Next action: Open Models to install or start the local model.",
+      ].join("\n"),
     );
 
     await user.click(within(failure).getByRole("button", { name: "Retry" }));
     await waitFor(() =>
       expect(apiClient.retryGeneration).toHaveBeenCalledWith(jobId),
     );
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      "Generation failed. The local music model is unavailable.",
+    );
+  });
+
+  it("points disk failures to storage and withholds retry for invalid audio", async () => {
+    renderProductionApp({ route: `/chat/${conversationId}` });
+    await screen.findByRole("heading", { name: "Warm tape soul" });
+
+    act(() => {
+      eventSource().emit(
+        "job.queued",
+        generationEvent({
+          sequence: 1,
+          type: "job.queued",
+          payload: { job: jobFixture() },
+        }),
+      );
+      eventSource().emit(
+        "job.failed",
+        generationEvent({
+          sequence: 2,
+          type: "job.failed",
+          payload: {
+            jobId,
+            error: {
+              code: "DISK_FULL",
+              message: "There is not enough local storage to finish this generation.",
+              action: "Free local storage before retrying.",
+              diagnosticId: "MC-ST0RAGE2",
+            },
+          },
+        }),
+      );
+    });
+
+    const failure = await screen.findByRole("region", {
+      name: "Generation failed",
+    });
+    expect(within(failure).getByRole("link", { name: "Storage" })).toHaveAttribute(
+      "href",
+      "/settings#storage",
+    );
+    expect(within(failure).queryByRole("link", { name: "Models" })).toBeNull();
+
+    act(() => {
+      eventSource().emit(
+        "job.failed",
+        generationEvent({
+          sequence: 3,
+          type: "job.failed",
+          payload: {
+            jobId,
+            error: {
+              code: "INVALID_AUDIO",
+              message: "The selected audio file is not supported or playable.",
+              action: "Choose a supported, playable audio file.",
+              diagnosticId: "MC-AUD10BAD",
+            },
+          },
+        }),
+      );
+    });
+    expect(
+      within(failure).queryByRole("button", { name: "Retry" }),
+    ).toBeNull();
   });
 
   it("loads recent conversations and marks the current one active", async () => {

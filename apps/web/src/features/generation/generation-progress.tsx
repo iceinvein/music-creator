@@ -4,6 +4,7 @@ import {
   Ban,
   Check,
   Clock3,
+  Copy,
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
@@ -22,6 +23,8 @@ export const stageCopy = {
 } as const satisfies Partial<Record<JobStatus, string>>;
 
 const activeStages = new Set<JobStatus>(Object.keys(stageCopy) as JobStatus[]);
+const modelErrorCodes = new Set(["MODEL_UNAVAILABLE", "INSUFFICIENT_MEMORY"]);
+const invalidRetryCodes = new Set(["INVALID_AUDIO", "REFERENCE_NOT_FOUND"]);
 
 function elapsedTime(seconds: number): string {
   const wholeSeconds = Math.max(Math.floor(seconds), 0);
@@ -82,11 +85,33 @@ export function GenerationProgress({
   job: JobSummary;
   elapsedSeconds?: number;
 }) {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
+    "idle",
+  );
+
   if (job.status === "failed") {
+    const error = job.error;
+    const canRetry = !error || !invalidRetryCodes.has(error.code);
+    const copyDetails = async () => {
+      const details = [
+        "Generation failure",
+        `Code: ${error?.code ?? "UNKNOWN"}`,
+        `Diagnostic: ${error?.diagnosticId ?? "Unavailable"}`,
+        `Cause: ${error?.message ?? "The local render could not be completed."}`,
+        `Next action: ${error?.action ?? "Retry the generation. If it fails again, keep these details."}`,
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(details);
+        setCopyState("copied");
+      } catch {
+        setCopyState("failed");
+      }
+    };
+
     return (
       <section
         className="generation-failure"
-        role="alert"
+        role="region"
         aria-label="Generation failed"
       >
         <span className="generation-failure__icon" aria-hidden="true">
@@ -98,12 +123,29 @@ export function GenerationProgress({
           {job.error?.action ? (
             <p className="generation-failure__action">{job.error.action}</p>
           ) : null}
-          {job.error?.diagnosticId ? (
-            <code>Diagnostic {job.error.diagnosticId}</code>
-          ) : null}
+          <code>
+            Diagnostic {job.error?.diagnosticId ?? "unavailable"}
+          </code>
           <div className="generation-failure__actions">
-            <RetryAction job={job} />
-            <Link to="/models">Models</Link>
+            {canRetry ? <RetryAction job={job} /> : null}
+            {error && modelErrorCodes.has(error.code) ? (
+              <Link to="/models">Models</Link>
+            ) : null}
+            {error?.code === "DISK_FULL" ? (
+              <Link to="/settings#storage">Storage</Link>
+            ) : null}
+            <button
+              type="button"
+              className="generation-copy"
+              onClick={() => void copyDetails()}
+            >
+              <Copy aria-hidden="true" />
+              {copyState === "copied"
+                ? "Copied"
+                : copyState === "failed"
+                  ? "Copy failed"
+                  : "Copy details"}
+            </button>
           </div>
         </div>
       </section>
@@ -172,7 +214,7 @@ export function GenerationProgress({
             aria-valuemax={100}
             aria-valuenow={percent}
           >
-            <span style={{ width: `${percent}%` }} />
+            <span style={{ transform: `scaleX(${progress})` }} />
           </div>
         )}
       </div>

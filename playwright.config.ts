@@ -22,16 +22,25 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: "bun run dev",
-    url: "http://127.0.0.1:5173",
-    timeout: 120_000,
-    reuseExistingServer: false,
-    env: {
-      MUSIC_CREATOR_ENGINE: "fake",
-      MUSIC_CREATOR_DATA_DIR: dataDirectory,
+  webServer: [
+    {
+      command: "bun run --cwd apps/server dev:e2e",
+      url: "http://127.0.0.1:3001/api/health",
+      timeout: 120_000,
+      reuseExistingServer: false,
+      env: {
+        MUSIC_CREATOR_ENGINE: "fake",
+        MUSIC_CREATOR_DATA_DIR: dataDirectory,
+        MUSIC_CREATOR_E2E_CONTROLS: "1",
+      },
     },
-  },
+    {
+      command: "bun run --cwd apps/web dev",
+      url: "http://127.0.0.1:5173",
+      timeout: 120_000,
+      reuseExistingServer: false,
+    },
+  ],
   projects: [
     {
       name: "desktop-chromium",

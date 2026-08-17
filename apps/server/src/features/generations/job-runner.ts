@@ -4,7 +4,11 @@ import {
   type AppDatabase,
   type GenerationJob,
 } from "@music-creator/database";
-import { DomainError, type PublicError } from "@music-creator/domain";
+import { DomainError } from "@music-creator/domain";
+import {
+  noopDiagnosticLogger,
+  type DiagnosticLogger,
+} from "../../diagnostics/logger";
 import type {
   EngineGenerationRequest,
   EngineJobStatus,
@@ -12,6 +16,7 @@ import type {
 } from "../../engine/music-engine";
 import type { EventNotifier } from "../../runtime/event-notifier";
 import { ManagedPaths } from "../media/managed-paths";
+import { toPublicGenerationError } from "./error-mapping";
 
 export interface GenerationCompletion {
   outputPath: string;
@@ -33,16 +38,7 @@ export interface JobRunnerOptions {
   sleep?: (milliseconds: number) => Promise<void>;
   now?: () => number;
   completionHandler?: GenerationCompletionHandler;
-}
-
-function publicError(error: unknown): PublicError {
-  if (error instanceof DomainError) {
-    return { code: error.code, message: error.publicMessage };
-  }
-  return {
-    code: "GENERATION_RUNNER_FAILED",
-    message: "The local generation could not be completed.",
-  };
+  logger?: DiagnosticLogger;
 }
 
 export class JobRunner {
@@ -56,6 +52,7 @@ export class JobRunner {
   private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly now: () => number;
   private readonly completionHandler: GenerationCompletionHandler;
+  private readonly logger: DiagnosticLogger;
   private running = false;
   private stopping = false;
   private loop: Promise<void> | undefined;
@@ -73,6 +70,7 @@ export class JobRunner {
     this.idleIntervalMs = options.idleIntervalMs ?? 5_000;
     this.sleep = options.sleep ?? ((milliseconds) => Bun.sleep(milliseconds));
     this.now = options.now ?? Date.now;
+    this.logger = options.logger ?? noopDiagnosticLogger;
     this.completionHandler =
       options.completionHandler ??
       (async (_job, completion) => {
@@ -179,7 +177,14 @@ export class JobRunner {
           if (fresh.cancelRequestedAt) {
             this.transition(job.id, "cancelled");
           } else {
-            this.fail(job.id, { code: status.code, message: status.message });
+            await this.fail(
+              job.id,
+              new DomainError(
+                status.code,
+                "The local generation could not be completed.",
+                { workerCode: status.code },
+              ),
+            );
           }
           return;
         }
@@ -201,7 +206,7 @@ export class JobRunner {
         current &&
         !["completed", "failed", "cancelled"].includes(current.status)
       ) {
-        this.fail(current.id, publicError(error));
+        await this.fail(current.id, error);
       }
     }
   }
@@ -278,8 +283,22 @@ export class JobRunner {
     return result.job;
   }
 
-  private fail(id: string, error: PublicError): void {
-    const result = this.jobs.transition(id, "failed", { error });
+  private async fail(id: string, error: unknown): Promise<void> {
+    const { status: _status, ...publicError } = toPublicGenerationError(error);
+    const current = this.jobs.get(id);
+    await this.logger
+      .write({
+        level: "error",
+        diagnosticId: publicError.diagnosticId,
+        code: publicError.code,
+        jobId: id,
+        context: {
+          stage: current?.stage,
+          ...(error instanceof DomainError ? error.details : {}),
+        },
+      })
+      .catch(() => undefined);
+    const result = this.jobs.transition(id, "failed", { error: publicError });
     this.notifier.notify(result.job.conversationId);
   }
 

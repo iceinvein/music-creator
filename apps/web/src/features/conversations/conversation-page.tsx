@@ -25,6 +25,13 @@ export function ConversationPage() {
     Object.keys(stream.messages).length +
     Object.keys(stream.jobs).length +
     Object.keys(stream.tracks).length;
+  const terminalJobIds = new Set(
+    Object.values(stream.jobs)
+      .filter((job) =>
+        ["completed", "failed", "cancelled"].includes(job.status),
+      )
+      .map((job) => job.id),
+  );
 
   useEffect(() => {
     const messageList =
@@ -85,7 +92,10 @@ export function ConversationPage() {
       <MessageList state={stream} />
 
       <div className="conversation-composer-dock">
-        <GenerationComposer conversationId={conversationId} />
+        <GenerationComposer
+          conversationId={conversationId}
+          terminalJobIds={terminalJobIds}
+        />
       </div>
     </div>
   );

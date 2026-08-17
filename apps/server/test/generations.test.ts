@@ -251,7 +251,7 @@ describe("generation API", () => {
     ).toBe(false);
   });
 
-  it("fails interrupted active jobs on restart while preserving queued jobs", () => {
+  it("fails interrupted active jobs on restart while preserving queued jobs", async () => {
     const context = testContext();
     const service = new GenerationService({
       database: context.database,
@@ -269,7 +269,7 @@ describe("generation API", () => {
     );
 
     expect(
-      recoverInterruptedJobs(context.database, context.notifier),
+      await recoverInterruptedJobs(context.database, context.notifier),
     ).toBe(1);
     expect(service.get(interrupted.job.id)).toMatchObject({
       status: "failed",

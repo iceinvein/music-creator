@@ -1,7 +1,7 @@
 import type { Track } from "@music-creator/domain";
 import { expect, type APIRequestContext } from "@playwright/test";
 
-async function responseJson<T>(
+export async function responseJson<T>(
   response: Awaited<ReturnType<APIRequestContext["get"]>>,
 ) {
   if (!response.ok()) {
@@ -12,10 +12,10 @@ async function responseJson<T>(
   return response.json() as Promise<T>;
 }
 
-export async function createTrack(
+export async function createGeneration(
   request: APIRequestContext,
   title: string,
-): Promise<Track> {
+): Promise<{ conversationId: string; jobId: string }> {
   const conversation = await responseJson<{ id: string }>(
     await request.post("/api/conversations", { data: { title } }),
   );
@@ -33,12 +33,20 @@ export async function createTrack(
       },
     }),
   );
+  return { conversationId: conversation.id, jobId: generation.job.id };
+}
+
+export async function createTrack(
+  request: APIRequestContext,
+  title: string,
+): Promise<Track> {
+  const generation = await createGeneration(request, title);
 
   await expect
     .poll(
       async () => {
         const job = await responseJson<{ status: string }>(
-          await request.get(`/api/generations/${generation.job.id}`),
+          await request.get(`/api/generations/${generation.jobId}`),
         );
         return job.status;
       },

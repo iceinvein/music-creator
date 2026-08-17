@@ -56,7 +56,14 @@ function toJob(row: typeof generationJobs.$inferSelect): GenerationJob {
     : undefined;
   const error =
     row.errorCode && row.errorMessage
-      ? { code: row.errorCode, message: row.errorMessage }
+      ? {
+          code: row.errorCode,
+          message: row.errorMessage,
+          ...(row.errorAction ? { action: row.errorAction } : {}),
+          ...(row.errorDiagnosticId
+            ? { diagnosticId: row.errorDiagnosticId }
+            : {}),
+        }
       : undefined;
 
   return {
@@ -342,6 +349,8 @@ export class JobRepository {
             ? {
                 errorCode: options.error.code,
                 errorMessage: options.error.message,
+                errorAction: options.error.action,
+                errorDiagnosticId: options.error.diagnosticId,
               }
             : {}),
         })

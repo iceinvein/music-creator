@@ -1,5 +1,9 @@
 import { Hono } from "hono";
 import type { AppDatabase } from "@music-creator/database";
+import {
+  noopDiagnosticLogger,
+  type DiagnosticLogger,
+} from "./diagnostics/logger";
 import { createCatalogueRoutes } from "./features/catalogue/routes";
 import { createConversationRoutes } from "./features/conversations/routes";
 import { AceStepEngine } from "./engine/ace-step-client";
@@ -17,6 +21,10 @@ import { LocalModelRuntime } from "./features/models/runtime";
 import { createModelRoutes, type ModelRuntime } from "./features/models/routes";
 import { ACE_STEP_MANIFEST } from "./features/models/manifest";
 import { EventNotifier } from "./runtime/event-notifier";
+import {
+  createFakeEngineTestRoutes,
+  type FakeEngineTestControls,
+} from "./features/testing/routes";
 
 export interface AppDependencies {
   database: AppDatabase;
@@ -26,6 +34,8 @@ export interface AppDependencies {
   engine?: MusicEngine;
   eventNotifier?: EventNotifier;
   eventHeartbeatMs?: number;
+  logger?: DiagnosticLogger;
+  testControls?: FakeEngineTestControls;
 }
 
 export function createApp(dependencies: AppDependencies) {
@@ -47,10 +57,16 @@ export function createApp(dependencies: AppDependencies) {
     notifier: eventNotifier,
   });
 
-  return new Hono()
+  const app = new Hono()
     .route("/api/health", healthRoutes)
     .route("/api/setup", createModelRoutes(modelRuntime))
-    .route("/api", createGenerationRoutes(generationService))
+    .route(
+      "/api",
+      createGenerationRoutes(
+        generationService,
+        dependencies.logger ?? noopDiagnosticLogger,
+      ),
+    )
     .route(
       "/api",
       createGenerationEventRoutes(
@@ -70,6 +86,14 @@ export function createApp(dependencies: AppDependencies) {
       "/api/references",
       createReferenceRoutes(dependencies.database, paths, media),
     );
+
+  if (dependencies.testControls) {
+    app.route(
+      "/api/test",
+      createFakeEngineTestRoutes(dependencies.testControls),
+    );
+  }
+  return app;
 }
 
 export type AppType = ReturnType<typeof createApp>;

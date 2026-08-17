@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createDatabase, migrateDatabase } from "@music-creator/database";
 import { createApp } from "./app";
 import { loadServerConfig } from "./config";
+import { createDiagnosticLogger } from "./diagnostics/logger";
 import { AceStepEngine } from "./engine/ace-step-client";
 import { FakeMusicEngine } from "./engine/fake-engine";
 import type { MusicEngine } from "./engine/music-engine";
@@ -25,17 +26,21 @@ const database = createDatabase(
 );
 migrateDatabase(database);
 const paths = new ManagedPaths(config.dataDirectory);
-const engine: MusicEngine =
+const logger = createDiagnosticLogger({ logsDirectory: paths.logsDirectory() });
+const fakeEngine =
   config.engine === "fake"
     ? new FakeMusicEngine({
         outputDirectory: paths.engineOutputDirectory("fake"),
         pollsBeforeCompletion: 2,
         healthDelayMs: 750,
       })
-    : new AceStepEngine({
-        baseUrl: `http://${ACE_STEP_MANIFEST.host}:${ACE_STEP_MANIFEST.port}`,
-        outputDirectory: paths.engineOutputDirectory(ACE_STEP_MANIFEST.engineId),
-      });
+    : undefined;
+const engine: MusicEngine =
+  fakeEngine ??
+  new AceStepEngine({
+    baseUrl: `http://${ACE_STEP_MANIFEST.host}:${ACE_STEP_MANIFEST.port}`,
+    outputDirectory: paths.engineOutputDirectory(ACE_STEP_MANIFEST.engineId),
+  });
 const eventNotifier = new EventNotifier();
 const modelRuntime: ModelRuntime =
   config.engine === "fake"
@@ -62,6 +67,17 @@ const app = createApp({
   modelRuntime,
   engine,
   eventNotifier,
+  logger,
+  ...(fakeEngine && Bun.env.MUSIC_CREATOR_E2E_CONTROLS === "1"
+    ? {
+        testControls: {
+          engine: fakeEngine,
+          restart: () => {
+            void logger.flush().finally(() => process.exit(75));
+          },
+        },
+      }
+    : {}),
 });
 const jobRunner = new JobRunner({
   database,
@@ -72,8 +88,9 @@ const jobRunner = new JobRunner({
     await finaliseTrack({ database, paths, media }, job, completion);
     return "completed";
   },
+  logger,
 });
-recoverInterruptedJobs(database, eventNotifier);
+await recoverInterruptedJobs(database, eventNotifier, logger);
 jobRunner.start();
 
 const server = Bun.serve({

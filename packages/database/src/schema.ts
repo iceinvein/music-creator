@@ -83,6 +83,8 @@ export const generationJobs = sqliteTable(
     progressJson: text("progress_json"),
     errorCode: text("error_code"),
     errorMessage: text("error_message"),
+    errorAction: text("error_action"),
+    errorDiagnosticId: text("error_diagnostic_id"),
     createdAt: integer("created_at").notNull(),
     startedAt: integer("started_at"),
     finishedAt: integer("finished_at"),

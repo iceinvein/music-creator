@@ -1,6 +1,7 @@
 import type { GenerationRequest, Reference } from "@music-creator/domain";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@/api/client";
 import { GenerationComposer } from "@/features/generation/generation-composer";
@@ -222,5 +223,40 @@ describe("generation composer", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Generate" })).toBeVisible(),
     );
+  });
+
+  it("clears the cancel action when the active generation becomes terminal", async () => {
+    function TerminalHarness() {
+      const [terminalJobIds, setTerminalJobIds] = useState<ReadonlySet<string>>(
+        new Set(),
+      );
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => setTerminalJobIds(new Set([jobId]))}
+          >
+            Mark terminal
+          </button>
+          <GenerationComposer
+            conversationId={conversationId}
+            terminalJobIds={terminalJobIds}
+          />
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    renderApp(<TerminalHarness />);
+    await user.type(
+      screen.getByRole("textbox", { name: "Track description" }),
+      "Warm tape soul with brushed drums",
+    );
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    expect(await screen.findByRole("button", { name: "Cancel" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Mark terminal" }));
+    expect(await screen.findByRole("button", { name: "Generate" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 });
