@@ -23,7 +23,11 @@ import { SignalRibbon, formatPlaybackTime } from "./signal-ribbon";
 
 function durationPreset(durationSeconds: number): DurationPreset {
   const preset = String(durationSeconds);
-  return preset === "60" || preset === "180" || preset === "300" || preset === "600"
+  return preset === "30" ||
+    preset === "60" ||
+    preset === "180" ||
+    preset === "300" ||
+    preset === "600"
     ? preset
     : "custom";
 }

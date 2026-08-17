@@ -20,6 +20,11 @@ const errors: Record<string, ErrorDefinition> = {
     message: "The local music model is unavailable.",
     action: "Open Models to install or start the local model.",
   },
+  ENGINE_UNAVAILABLE: {
+    status: 503,
+    action:
+      "Open Models and restart the local engine, then start a new 30-second generation.",
+  },
   INSUFFICIENT_MEMORY: {
     status: 507,
     message: "This model needs more memory than is currently available.",

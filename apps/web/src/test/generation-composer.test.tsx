@@ -133,10 +133,22 @@ describe("generation composer", () => {
   it("offers all duration presets and validates custom seconds", async () => {
     const user = userEvent.setup();
     renderApp(<GenerationComposer conversationId={conversationId} />);
+    expect(
+      screen.getByRole("combobox", { name: "Duration" }),
+    ).toHaveTextContent("30 seconds");
     await user.click(screen.getByRole("combobox", { name: "Duration" }));
-    for (const preset of ["1 minute", "3 minutes", "5 minutes", "10 minutes"]) {
+    for (const preset of [
+      "30 seconds",
+      "1 minute",
+      "3 minutes",
+      "5 minutes",
+      "10 minutes",
+    ]) {
       expect(await screen.findByRole("option", { name: preset })).toBeVisible();
     }
+    await user.click(screen.getByRole("option", { name: "3 minutes" }));
+    expect(screen.getByText("Long local generation")).toBeVisible();
+    await user.click(screen.getByRole("combobox", { name: "Duration" }));
     await user.click(screen.getByRole("option", { name: "Custom" }));
     const custom = screen.getByRole("spinbutton", {
       name: "Duration in seconds",

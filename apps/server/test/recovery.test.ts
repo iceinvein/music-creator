@@ -94,6 +94,11 @@ describe("generation recovery diagnostics", () => {
       "Open Models to install or start the local model.",
     ],
     [
+      "ENGINE_UNAVAILABLE",
+      503,
+      "Open Models and restart the local engine, then start a new 30-second generation.",
+    ],
+    [
       "INSUFFICIENT_MEMORY",
       507,
       "Retry with the recommended smaller model.",

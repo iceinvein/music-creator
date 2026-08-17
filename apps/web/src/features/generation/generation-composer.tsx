@@ -5,7 +5,12 @@ import type {
   GenerationRequest,
 } from "@music-creator/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, SlidersHorizontal, Square } from "lucide-react";
+import {
+  ArrowUp,
+  SlidersHorizontal,
+  Square,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, apiClient } from "@/api/client";
@@ -25,7 +30,13 @@ import {
   type SampleUploadState,
 } from "./sample-attachment";
 
-export type DurationPreset = "60" | "180" | "300" | "600" | "custom";
+export type DurationPreset =
+  | "30"
+  | "60"
+  | "180"
+  | "300"
+  | "600"
+  | "custom";
 export type LyricsMode = "none" | "written" | "automatic";
 
 export interface GenerationDraft {
@@ -103,6 +114,7 @@ type DraftAction =
     };
 
 const durationLabels = {
+  "30": "30 seconds",
   "60": "1 minute",
   "180": "3 minutes",
   "300": "5 minutes",
@@ -114,8 +126,8 @@ const initialDraft: GenerationDraft = {
   prompt: "",
   mode: "create",
   composition: "instrumental",
-  durationPreset: "300",
-  durationSeconds: 300,
+  durationPreset: "30",
+  durationSeconds: 30,
   permissionConfirmed: false,
   bpm: "",
   key: "",
@@ -148,11 +160,12 @@ function draftFromNavigation(state: unknown): GenerationDraftPrefill | undefined
     ...(composition === "instrumental" || composition === "song"
       ? { composition }
       : {}),
-    ...(preset === "60" ||
-    preset === "180" ||
-    preset === "300" ||
-    preset === "600" ||
-    preset === "custom"
+    ...(preset === "30" ||
+      preset === "60" ||
+      preset === "180" ||
+      preset === "300" ||
+      preset === "600" ||
+      preset === "custom"
       ? { durationPreset: preset }
       : {}),
     ...(typeof value.durationSeconds === "number" &&
@@ -533,6 +546,19 @@ export function GenerationComposer({
               <small role="alert">{errors.durationSeconds}</small>
             ) : null}
           </label>
+        ) : null}
+
+        {draft.durationSeconds > 60 ? (
+          <div className="composer-duration-advisory" role="note">
+            <TriangleAlert aria-hidden="true" />
+            <p>
+              <strong>Long local generation</strong>
+              <span>
+                Tracks over one minute can exhaust unified memory during final
+                audio decoding. Test the idea at 30 seconds first.
+              </span>
+            </p>
+          </div>
         ) : null}
 
         <div className="composer__actions">
