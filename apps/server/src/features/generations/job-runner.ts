@@ -39,6 +39,7 @@ export interface JobRunnerOptions {
   now?: () => number;
   completionHandler?: GenerationCompletionHandler;
   logger?: DiagnosticLogger;
+  engineDiagnostics?: () => unknown;
 }
 
 export class JobRunner {
@@ -53,6 +54,7 @@ export class JobRunner {
   private readonly now: () => number;
   private readonly completionHandler: GenerationCompletionHandler;
   private readonly logger: DiagnosticLogger;
+  private readonly engineDiagnostics: (() => unknown) | undefined;
   private running = false;
   private stopping = false;
   private loop: Promise<void> | undefined;
@@ -71,6 +73,7 @@ export class JobRunner {
     this.sleep = options.sleep ?? ((milliseconds) => Bun.sleep(milliseconds));
     this.now = options.now ?? Date.now;
     this.logger = options.logger ?? noopDiagnosticLogger;
+    this.engineDiagnostics = options.engineDiagnostics;
     this.completionHandler =
       options.completionHandler ??
       (async (_job, completion) => {
@@ -294,6 +297,17 @@ export class JobRunner {
         jobId: id,
         context: {
           stage: current?.stage,
+          durationSeconds: current?.request.durationSeconds,
+          mode: current?.request.mode,
+          composition: current?.request.composition,
+          quality: current?.request.quality,
+          modelId: current?.request.modelId,
+          attemptOfJobId: current?.attemptOfJobId,
+          engineJobId: current?.engineJobId,
+          elapsedMs: current?.startedAt !== undefined
+            ? Math.max(this.now() - current.startedAt, 0)
+            : undefined,
+          engineProcess: this.engineDiagnostics?.(),
           ...(error instanceof DomainError ? error.details : {}),
         },
       })

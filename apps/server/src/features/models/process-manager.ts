@@ -1,6 +1,10 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DomainError } from "@music-creator/domain";
+import {
+  noopDiagnosticLogger,
+  type DiagnosticLogger,
+} from "../../diagnostics/logger";
 import type { EngineHealth } from "../../engine/music-engine";
 import { ManagedPaths } from "../media/managed-paths";
 import { ACE_STEP_MANIFEST } from "./manifest";
@@ -21,8 +25,33 @@ export interface ProcessInvocation {
 
 export interface ManagedProcess {
   pid: number;
-  exited: Promise<number>;
+  exited: Promise<ManagedProcessExit>;
+  logsFlushed: Promise<void>;
   kill(signal: "SIGTERM" | "SIGKILL"): void;
+}
+
+export interface ManagedProcessExit {
+  exitCode: number;
+  signalCode?: string;
+  resourceUsage?: {
+    maxRssBytes: number;
+    userCpuMicros: number;
+    systemCpuMicros: number;
+  };
+}
+
+export interface EngineProcessExitDiagnostics extends ManagedProcessExit {
+  pid: number;
+  exitedAt: number;
+  uptimeMs: number;
+  expected: boolean;
+}
+
+export interface EngineProcessDiagnostics {
+  state: ProcessManagerState;
+  pid?: number;
+  startedAt?: number;
+  lastExit?: EngineProcessExitDiagnostics;
 }
 
 export type ProcessSpawner = (
@@ -51,8 +80,25 @@ function spawnEngineProcess(invocation: ProcessInvocation) {
   });
 }
 
+async function rotateRawLog(logPath: string, maxFiles = 3): Promise<void> {
+  await rm(`${logPath}.${maxFiles - 1}`, { force: true });
+  for (let index = maxFiles - 2; index >= 1; index -= 1) {
+    try {
+      await rename(`${logPath}.${index}`, `${logPath}.${index + 1}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  try {
+    await rename(logPath, `${logPath}.1`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
 export const spawnManagedProcess: ProcessSpawner = async (invocation) => {
   await mkdir(dirname(invocation.logPath), { recursive: true });
+  await rotateRawLog(invocation.logPath);
   await Bun.write(invocation.logPath, "");
   const writer = Bun.file(invocation.logPath).writer();
   let child: ReturnType<typeof spawnEngineProcess>;
@@ -68,16 +114,34 @@ export const spawnManagedProcess: ProcessSpawner = async (invocation) => {
     );
   }
 
-  void Promise.all([
+  const logsFlushed = Promise.all([
     pumpToWriter(child.stdout, writer),
     pumpToWriter(child.stderr, writer),
   ])
-    .catch(() => undefined)
+    .then(() => undefined)
     .finally(() => writer.end());
+
+  const exited = child.exited.then((exitCode): ManagedProcessExit => {
+    const usage = child.resourceUsage();
+    return {
+      exitCode,
+      ...(child.signalCode ? { signalCode: child.signalCode } : {}),
+      ...(usage
+        ? {
+            resourceUsage: {
+              maxRssBytes: usage.maxRSS,
+              userCpuMicros: usage.cpuTime.user,
+              systemCpuMicros: usage.cpuTime.system,
+            },
+          }
+        : {}),
+    };
+  });
 
   return {
     pid: child.pid,
-    exited: child.exited,
+    exited,
+    logsFlushed,
     kill: (signal) => child.kill(signal),
   };
 };
@@ -90,6 +154,7 @@ export interface AceStepProcessManagerOptions {
   startupTimeoutMs?: number;
   now?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
+  logger?: DiagnosticLogger;
 }
 
 async function directoryExistsAndIsNonEmpty(path: string): Promise<boolean> {
@@ -110,7 +175,11 @@ export class AceStepProcessManager {
   private readonly startupTimeoutMs: number;
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly logger: DiagnosticLogger;
   private process: ManagedProcess | undefined;
+  private exitHandled: Promise<void> | undefined;
+  private startedAt: number | undefined;
+  private lastExit: EngineProcessExitDiagnostics | undefined;
   private lifecycle = 0;
 
   constructor(options: AceStepProcessManagerOptions) {
@@ -120,10 +189,20 @@ export class AceStepProcessManager {
     this.spawner = options.spawner ?? spawnManagedProcess;
     this.startupTimeoutMs = options.startupTimeoutMs ?? 120_000;
     this.now = options.now ?? Date.now;
+    this.logger = options.logger ?? noopDiagnosticLogger;
     this.sleep =
       options.sleep ??
       ((milliseconds) =>
         new Promise((resolve) => setTimeout(resolve, milliseconds)));
+  }
+
+  diagnostics(): EngineProcessDiagnostics {
+    return {
+      state: this.state,
+      ...(this.process ? { pid: this.process.pid } : {}),
+      ...(this.startedAt === undefined ? {} : { startedAt: this.startedAt }),
+      ...(this.lastExit ? { lastExit: this.lastExit } : {}),
+    };
   }
 
   async start(): Promise<EngineHealth> {
@@ -177,12 +256,47 @@ export class AceStepProcessManager {
         logPath,
       });
       this.process = process;
-      void process.exited.then((exitCode) => {
+      this.startedAt = this.now();
+      const startedAt = this.startedAt;
+      this.lastExit = undefined;
+      await this.logger
+        .write({
+          level: "info",
+          event: "engine.process.started",
+          context: {
+            pid: process.pid,
+            engineId: ACE_STEP_MANIFEST.engineId,
+            modelId: ACE_STEP_MANIFEST.modelId,
+            lmModelId: ACE_STEP_MANIFEST.lmModelId,
+            device: ACE_STEP_MANIFEST.device,
+          },
+        })
+        .catch(() => undefined);
+      this.exitHandled = process.exited.then(async (result) => {
         exited = true;
+        const exitedAt = this.now();
+        const expected =
+          lifecycle !== this.lifecycle || this.process !== process;
+        this.lastExit = {
+          pid: process.pid,
+          exitedAt,
+          uptimeMs: Math.max(exitedAt - startedAt, 0),
+          expected,
+          ...result,
+        };
         if (this.process === process) {
           this.process = undefined;
-          this.state = exitCode === 0 ? "stopped" : "failed";
+          this.startedAt = undefined;
+          this.state = "failed";
         }
+        await process.logsFlushed.catch(() => undefined);
+        await this.logger
+          .write({
+            level: expected ? "info" : "error",
+            event: "engine.process.exited",
+            context: { ...this.lastExit },
+          })
+          .catch(() => undefined);
       });
 
       const deadline = this.now() + this.startupTimeoutMs;
@@ -200,6 +314,18 @@ export class AceStepProcessManager {
         );
         if (health.status === "ready" && lifecycle === this.lifecycle) {
           this.state = "ready";
+          await this.logger
+            .write({
+              level: "info",
+              event: "engine.process.ready",
+              context: {
+                pid: process.pid,
+                startupMs: Math.max(this.now() - startedAt, 0),
+                device: health.device,
+                modelId: health.modelId,
+              },
+            })
+            .catch(() => undefined);
           return health;
         }
         if (this.now() + delay > deadline) break;
@@ -224,6 +350,16 @@ export class AceStepProcessManager {
         "ACE-Step did not become ready within two minutes.",
       );
     } catch (error) {
+      await this.logger
+        .write({
+          level: "error",
+          event: "engine.process.start_failed",
+          context: {
+            error,
+            process: this.diagnostics(),
+          },
+        })
+        .catch(() => undefined);
       await this.stop();
       this.state =
         error instanceof DomainError &&
@@ -238,7 +374,9 @@ export class AceStepProcessManager {
   async stop(): Promise<void> {
     this.lifecycle += 1;
     const process = this.process;
+    const exitHandled = this.exitHandled;
     this.process = undefined;
+    this.startedAt = undefined;
     this.state = "stopped";
     if (!process) return;
 
@@ -247,6 +385,10 @@ export class AceStepProcessManager {
       process.exited.then(() => true),
       this.sleep(5_000).then(() => false),
     ]);
-    if (!exited) process.kill("SIGKILL");
+    if (!exited) {
+      process.kill("SIGKILL");
+      await process.exited;
+    }
+    await exitHandled;
   }
 }

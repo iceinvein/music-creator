@@ -140,6 +140,7 @@ describe("generation recovery diagnostics", () => {
         lyrics: "private words",
         sourcePath: "/Users/person/Music/private-reference.wav",
         apiToken: "secret-token",
+        optionalDetail: undefined,
         note: "authorization: Bearer private-token at /Users/person/private.txt",
         safeDetail: "x".repeat(4_000),
       },
@@ -163,6 +164,7 @@ describe("generation recovery diagnostics", () => {
       },
     });
     expect(JSON.stringify(entry)).not.toContain("private");
+    expect(JSON.stringify(entry)).not.toContain("optionalDetail");
     expect(JSON.stringify(entry).length).toBeLessThan(2_000);
   });
 
@@ -252,6 +254,16 @@ describe("generation recovery diagnostics", () => {
       notifier: context.notifier,
       paths: context.paths,
       logger: context.logger,
+      engineDiagnostics: () => ({
+        state: "failed",
+        lastExit: {
+          pid: 42,
+          exitCode: 137,
+          signalCode: "SIGKILL",
+          uptimeMs: 234_000,
+          resourceUsage: { maxRssBytes: 24_000_000_000 },
+        },
+      }),
       pollIntervalMs: 0,
     });
 
@@ -270,7 +282,25 @@ describe("generation recovery diagnostics", () => {
       },
     });
     const logText = await readFile(join(context.root, "logs", "app.log"), "utf8");
+    const log = JSON.parse(logText.trim()) as {
+      context: Record<string, unknown>;
+    };
     expect(logText).toContain(diagnosticId ?? "missing-id");
+    expect(log.context).toMatchObject({
+      stage: "generating",
+      durationSeconds: 30,
+      mode: "create",
+      composition: "instrumental",
+      quality: "draft",
+      engineProcess: {
+        state: "failed",
+        lastExit: {
+          exitCode: 137,
+          signalCode: "SIGKILL",
+          resourceUsage: { maxRssBytes: 24_000_000_000 },
+        },
+      },
+    });
     expect(logText).not.toContain("raw fake-worker message");
     expect(logText).not.toContain(context.generationRequest.prompt);
   });

@@ -17,8 +17,17 @@ export interface DiagnosticLogInput {
   context?: Readonly<Record<string, unknown>>;
 }
 
+export interface OperationalLogInput {
+  level: DiagnosticLogLevel;
+  event: string;
+  jobId?: string;
+  context?: Readonly<Record<string, unknown>>;
+}
+
+export type AppLogInput = DiagnosticLogInput | OperationalLogInput;
+
 export interface DiagnosticLogger {
-  write(input: DiagnosticLogInput): Promise<void>;
+  write(input: AppLogInput): Promise<void>;
   flush(): Promise<void>;
 }
 
@@ -73,6 +82,7 @@ function sanitise(
   }
   if (
     value === null ||
+    value === undefined ||
     typeof value === "number" ||
     typeof value === "boolean"
   ) {
@@ -137,7 +147,7 @@ class JsonLinesDiagnosticLogger implements DiagnosticLogger {
     this.now = options.now ?? (() => new Date());
   }
 
-  write(input: DiagnosticLogInput): Promise<void> {
+  write(input: AppLogInput): Promise<void> {
     const task = this.queue.then(() => this.append(input));
     this.queue = task.catch(() => undefined);
     return task;
@@ -147,12 +157,13 @@ class JsonLinesDiagnosticLogger implements DiagnosticLogger {
     await this.queue;
   }
 
-  private async append(input: DiagnosticLogInput): Promise<void> {
+  private async append(input: AppLogInput): Promise<void> {
     const line = `${JSON.stringify({
       timestamp: this.now().toISOString(),
       level: input.level,
-      diagnosticId: input.diagnosticId,
-      code: input.code,
+      ...("event" in input
+        ? { event: input.event }
+        : { diagnosticId: input.diagnosticId, code: input.code }),
       ...(input.jobId ? { jobId: input.jobId } : {}),
       ...(input.context
         ? { context: boundedContext(input.context) }

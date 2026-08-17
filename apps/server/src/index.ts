@@ -42,13 +42,14 @@ const engine: MusicEngine =
     outputDirectory: paths.engineOutputDirectory(ACE_STEP_MANIFEST.engineId),
   });
 const eventNotifier = new EventNotifier();
-const modelRuntime: ModelRuntime =
+const localModelRuntime =
   config.engine === "fake"
-    ? new FakeModelRuntime(paths)
+    ? undefined
     : new LocalModelRuntime({
         database,
         paths,
         engine,
+        logger,
         commands: {
           git: config.gitCommand,
           uv: config.uvCommand,
@@ -56,6 +57,10 @@ const modelRuntime: ModelRuntime =
           ffprobe: config.ffprobeCommand,
         },
       });
+const modelRuntime: ModelRuntime =
+  config.engine === "fake"
+    ? new FakeModelRuntime(paths)
+    : localModelRuntime!;
 const media = createMediaTools({
   ffmpegCommand: config.ffmpegCommand,
   ffprobeCommand: config.ffprobeCommand,
@@ -89,6 +94,9 @@ const jobRunner = new JobRunner({
     return "completed";
   },
   logger,
+  ...(localModelRuntime
+    ? { engineDiagnostics: () => localModelRuntime.engineDiagnostics() }
+    : {}),
 });
 await recoverInterruptedJobs(database, eventNotifier, logger);
 jobRunner.start();

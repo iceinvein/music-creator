@@ -10,6 +10,7 @@ import {
   type SetupStatus,
 } from "@music-creator/domain";
 import { AceStepEngine } from "../../engine/ace-step-client";
+import type { DiagnosticLogger } from "../../diagnostics/logger";
 import type {
   EngineCompositionPlan,
   EngineGenerationRequest,
@@ -23,6 +24,7 @@ import { ModelInstaller } from "./installer";
 import { ACE_STEP_MANIFEST } from "./manifest";
 import {
   AceStepProcessManager,
+  type EngineProcessDiagnostics,
   type ProcessManagerState,
 } from "./process-manager";
 import type { ModelBenchmarkResult, ModelRuntime } from "./routes";
@@ -34,6 +36,7 @@ interface RuntimeProcessManager {
   readonly state: ProcessManagerState;
   start(): Promise<EngineHealth>;
   stop(): Promise<void>;
+  diagnostics?(): EngineProcessDiagnostics;
 }
 
 export interface LocalModelRuntimeOptions {
@@ -51,6 +54,7 @@ export interface LocalModelRuntimeOptions {
   aceStepBaseUrl?: string;
   now?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
+  logger?: DiagnosticLogger;
 }
 
 function assertAceStep(modelId: string) {
@@ -137,12 +141,19 @@ export class LocalModelRuntime implements ModelRuntime {
         paths: options.paths,
         installDirectory: this.installer.installDirectory,
         health: (signal) => this.engine.health(signal),
+        ...(options.logger ? { logger: options.logger } : {}),
       });
     this.now = options.now ?? Date.now;
     this.sleep =
       options.sleep ??
       ((milliseconds) =>
         new Promise((resolve) => setTimeout(resolve, milliseconds)));
+  }
+
+  engineDiagnostics(): EngineProcessDiagnostics {
+    return (
+      this.processManager.diagnostics?.() ?? { state: this.processManager.state }
+    );
   }
 
   async setup(): Promise<SetupStatus> {

@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
@@ -10,6 +11,10 @@ import {
 } from "@music-creator/database";
 import { DomainError } from "@music-creator/domain";
 import { createApp } from "../src/app";
+import type {
+  AppLogInput,
+  DiagnosticLogger,
+} from "../src/diagnostics/logger";
 import { FakeMusicEngine } from "../src/engine/fake-engine";
 import type { EngineHealth } from "../src/engine/music-engine";
 import type {
@@ -24,7 +29,9 @@ import type { ModelRuntime } from "../src/features/models/routes";
 import {
   AceStepProcessManager,
   type ManagedProcess,
+  type ManagedProcessExit,
   type ProcessSpawner,
+  spawnManagedProcess,
 } from "../src/features/models/process-manager";
 import { ManagedPaths } from "../src/features/media/managed-paths";
 
@@ -218,6 +225,30 @@ describe("ModelInstaller", () => {
 });
 
 describe("AceStepProcessManager", () => {
+  it("rotates raw engine logs and captures child resource usage", async () => {
+    const root = temporaryDirectory();
+    const logPath = join(root, "logs", "ace-step.log");
+    const invocation = (message: string) => ({
+      command: process.execPath,
+      arguments: ["-e", `console.log(${JSON.stringify(message)})`],
+      cwd: root,
+      environment: {},
+      logPath,
+    });
+
+    const first = await spawnManagedProcess(invocation("first run"));
+    await expect(first.exited).resolves.toMatchObject({ exitCode: 0 });
+    await first.logsFlushed;
+    const second = await spawnManagedProcess(invocation("second run"));
+    const secondExit = await second.exited;
+    await second.logsFlushed;
+
+    expect(secondExit.exitCode).toBe(0);
+    expect(secondExit.resourceUsage?.maxRssBytes).toBeGreaterThan(0);
+    expect(await readFile(logPath, "utf8")).toContain("second run");
+    expect(await readFile(`${logPath}.1`, "utf8")).toContain("first run");
+  });
+
   it("starts only on loopback with the PyTorch MPS environment", async () => {
     const root = temporaryDirectory();
     const installDirectory = join(root, "runtime", "ace-step-v0.1.8");
@@ -227,15 +258,16 @@ describe("AceStepProcessManager", () => {
       command: string[];
       environment: Record<string, string>;
     }> = [];
-    let resolveExit: (code: number) => void = () => undefined;
+    let resolveExit: (result: ManagedProcessExit) => void = () => undefined;
     const process: ManagedProcess = {
       pid: 42,
       exited: new Promise((resolve) => {
         resolveExit = resolve;
       }),
+      logsFlushed: Promise.resolve(),
       kill(signal) {
         expect(signal).toBe("SIGTERM");
-        resolveExit(0);
+        resolveExit({ exitCode: 0, signalCode: "SIGTERM" });
       },
     };
     const spawner: ProcessSpawner = async (invocation) => {
@@ -294,14 +326,23 @@ describe("AceStepProcessManager", () => {
     mkdirSync(installDirectory, { recursive: true });
     await Bun.write(join(installDirectory, "pyproject.toml"), "[project]\n");
     const signals: string[] = [];
+    let resolveExit: (result: ManagedProcessExit) => void = () => undefined;
     let clock = 0;
     const manager = new AceStepProcessManager({
       paths: new ManagedPaths(root),
       installDirectory,
       spawner: async () => ({
         pid: 42,
-        exited: new Promise(() => undefined),
-        kill: (signal) => signals.push(signal),
+        exited: new Promise((resolve) => {
+          resolveExit = resolve;
+        }),
+        logsFlushed: Promise.resolve(),
+        kill: (signal) => {
+          signals.push(signal);
+          if (signal === "SIGKILL") {
+            resolveExit({ exitCode: 137, signalCode: "SIGKILL" });
+          }
+        },
       }),
       health: async () => ({ status: "ready" }),
       now: () => clock,
@@ -315,6 +356,69 @@ describe("AceStepProcessManager", () => {
 
     expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
     expect(clock).toBe(5_000);
+  });
+
+  it("records an unexpected process exit with its signal and peak memory", async () => {
+    const root = temporaryDirectory();
+    const installDirectory = join(root, "runtime", "ace-step-v0.1.8");
+    mkdirSync(installDirectory, { recursive: true });
+    await Bun.write(join(installDirectory, "pyproject.toml"), "[project]\n");
+    const entries: AppLogInput[] = [];
+    const logger: DiagnosticLogger = {
+      async write(input) {
+        entries.push(input);
+      },
+      async flush() {},
+    };
+    let resolveExit: (result: ManagedProcessExit) => void = () => undefined;
+    let clock = 1_000;
+    const manager = new AceStepProcessManager({
+      paths: new ManagedPaths(root),
+      installDirectory,
+      spawner: async () => ({
+        pid: 42,
+        exited: new Promise((resolve) => {
+          resolveExit = resolve;
+        }),
+        logsFlushed: Promise.resolve(),
+        kill: () => undefined,
+      }),
+      health: async () => ({ status: "ready" }),
+      now: () => clock,
+      logger,
+    });
+
+    await manager.start();
+    clock = 4_500;
+    resolveExit({
+      exitCode: 137,
+      signalCode: "SIGKILL",
+      resourceUsage: {
+        maxRssBytes: 24_000_000_000,
+        userCpuMicros: 12,
+        systemCpuMicros: 3,
+      },
+    });
+    await Bun.sleep(0);
+
+    expect(manager.state).toBe("failed");
+    expect(manager.diagnostics()).toMatchObject({
+      state: "failed",
+      lastExit: {
+        pid: 42,
+        exitCode: 137,
+        signalCode: "SIGKILL",
+        uptimeMs: 3_500,
+        expected: false,
+        resourceUsage: { maxRssBytes: 24_000_000_000 },
+      },
+    });
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        event: "engine.process.exited",
+      }),
+    );
   });
 
   it("maps concurrent install and benchmark failures to conflict responses", async () => {
