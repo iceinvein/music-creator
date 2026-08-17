@@ -559,6 +559,31 @@ a {
   background: #696771;
 }
 
+.engine-badge--ready {
+  color: #82a890;
+}
+
+.engine-badge--ready > span {
+  background: #6fa585;
+  box-shadow: 0 0 0 3px rgb(111 165 133 / 12%);
+}
+
+.engine-badge--starting {
+  color: #ad9160;
+}
+
+.engine-badge--starting > span {
+  background: #c2a064;
+}
+
+.engine-badge--failed {
+  color: #b47e7e;
+}
+
+.engine-badge--failed > span {
+  background: #bd7474;
+}
+
 .conversation-empty,
 .empty-state {
   display: flex;

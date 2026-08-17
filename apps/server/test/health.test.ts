@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
+import { resolve } from "node:path";
 import { createDatabase, migrateDatabase } from "@music-creator/database";
 import { createApp } from "../src/app";
 import { loadServerConfig } from "../src/config";
@@ -25,7 +26,7 @@ describe("server foundation", () => {
     expect(loadServerConfig({})).toMatchObject({
       host: "127.0.0.1",
       port: 3001,
-      dataDirectory: "./data",
+      dataDirectory: resolve(import.meta.dir, "../../..", "data"),
       gitCommand: "git",
       uvCommand: "uv",
       ffmpegCommand: "ffmpeg",

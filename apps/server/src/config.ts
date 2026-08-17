@@ -1,3 +1,9 @@
+import { fileURLToPath } from "node:url";
+
+const defaultDataDirectory = fileURLToPath(
+  new URL("../../../data", import.meta.url),
+);
+
 export interface ServerConfig {
   host: string;
   port: number;
@@ -30,7 +36,7 @@ export function loadServerConfig(
   return {
     host: env.MUSIC_CREATOR_HOST ?? "127.0.0.1",
     port,
-    dataDirectory: env.MUSIC_CREATOR_DATA_DIR ?? "./data",
+    dataDirectory: env.MUSIC_CREATOR_DATA_DIR ?? defaultDataDirectory,
     gitCommand: env.MUSIC_CREATOR_GIT_COMMAND ?? "git",
     uvCommand: env.MUSIC_CREATOR_UV_COMMAND ?? "uv",
     ffmpegCommand: env.MUSIC_CREATOR_FFMPEG_COMMAND ?? "ffmpeg",

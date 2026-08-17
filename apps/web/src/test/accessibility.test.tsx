@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@/api/client";
 import { MessageList } from "@/features/conversations/message-list";
 import { initialConversationStreamState } from "@/features/conversations/event-reducer";
+import { setupFixture } from "@/test/mock-api";
 import { renderApp, renderProductionApp } from "@/test/render";
 
 async function seriousViolations(): Promise<string[]> {
@@ -20,6 +21,7 @@ async function seriousViolations(): Promise<string[]> {
 
 beforeEach(() => {
   vi.spyOn(apiClient, "listConversations").mockResolvedValue({ items: [] });
+  vi.spyOn(apiClient, "getSetup").mockResolvedValue(setupFixture());
 });
 
 describe("accessibility foundations", () => {
