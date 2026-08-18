@@ -197,6 +197,132 @@ describe("generation API", () => {
     });
   });
 
+  it("rejects saved retries longer than one minute", async () => {
+    const context = testContext();
+    const app = createApp({
+      database: context.database,
+      paths: context.paths,
+      engine: context.engine,
+      eventNotifier: context.notifier,
+    });
+    const createdResponse = await app.request("/api/generations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...request(context.conversation.id),
+        durationSeconds: 300,
+      }),
+    });
+    const created = (await createdResponse.json()) as { job: { id: string } };
+    await app.request(`/api/generations/${created.job.id}/cancel`, {
+      method: "POST",
+    });
+
+    const retried = await app.request(
+      `/api/generations/${created.job.id}/retry`,
+      { method: "POST" },
+    );
+
+    expect(retried.status).toBe(409);
+    expect(await retried.json()).toMatchObject({
+      code: "RETRY_DURATION_UNSAFE",
+      message: "This saved generation is too long to retry automatically.",
+      action: "Start a new 30-second generation from the composer instead.",
+    });
+    expect(new JobRepository(context.database).countByStatus("queued")).toBe(0);
+  });
+
+  it("starts the local engine before claiming safe queued work", async () => {
+    const context = testContext();
+    let firstHealthCheck = true;
+    let startCalls = 0;
+    const engine: MusicEngine = {
+      capabilities: (signal) => context.engine.capabilities(signal),
+      health: (signal) => {
+        if (firstHealthCheck) {
+          firstHealthCheck = false;
+          return Promise.resolve({ status: "unavailable" });
+        }
+        return context.engine.health(signal);
+      },
+      plan: (generation, signal) => context.engine.plan(generation, signal),
+      generate: (generation, plan, signal) =>
+        context.engine.generate(generation, plan, signal),
+      status: (engineJobId, signal) =>
+        context.engine.status(engineJobId, signal),
+      cancel: (engineJobId) => context.engine.cancel(engineJobId),
+    };
+    const service = new GenerationService({
+      database: context.database,
+      engine,
+      notifier: context.notifier,
+    });
+    const created = service.enqueue(request(context.conversation.id));
+    const runner = new JobRunner({
+      database: context.database,
+      engine,
+      notifier: context.notifier,
+      paths: context.paths,
+      pollIntervalMs: 0,
+      ensureEngineReady: async () => {
+        startCalls += 1;
+        return { status: "ready", modelId: "test-model" };
+      },
+    });
+
+    await expect(runner.runNext()).resolves.toBe(true);
+
+    expect(startCalls).toBe(1);
+    expect(service.get(created.job.id)).toMatchObject({ status: "completed" });
+  });
+
+  it("fails an already queued unsafe retry before starting the engine", async () => {
+    const context = testContext();
+    const service = new GenerationService({
+      database: context.database,
+      engine: context.engine,
+      notifier: context.notifier,
+    });
+    const longRequest = {
+      ...request(context.conversation.id),
+      durationSeconds: 300,
+    };
+    const original = service.enqueue(longRequest);
+    await service.cancel(original.job.id);
+    const queued = new JobRepository(context.database).enqueue(longRequest, {
+      attemptOfJobId: original.job.id,
+      includeUserMessage: false,
+    });
+    let startCalls = 0;
+    const runner = new JobRunner({
+      database: context.database,
+      engine: {
+        capabilities: (signal) => context.engine.capabilities(signal),
+        health: async () => ({ status: "unavailable" }),
+        plan: (generation, signal) => context.engine.plan(generation, signal),
+        generate: (generation, plan, signal) =>
+          context.engine.generate(generation, plan, signal),
+        status: (engineJobId, signal) =>
+          context.engine.status(engineJobId, signal),
+        cancel: (engineJobId) => context.engine.cancel(engineJobId),
+      },
+      notifier: context.notifier,
+      paths: context.paths,
+      ensureEngineReady: async () => {
+        startCalls += 1;
+        return { status: "ready" };
+      },
+    });
+
+    await expect(runner.runNext()).resolves.toBe(true);
+
+    expect(startCalls).toBe(0);
+    expect(service.get(queued.job.id)).toMatchObject({
+      status: "failed",
+      error: { code: "RETRY_DURATION_UNSAFE" },
+    });
+  });
+
   it("suppresses completion when a running engine cannot cancel", async () => {
     const context = testContext();
     let statusStarted: (() => void) | undefined;

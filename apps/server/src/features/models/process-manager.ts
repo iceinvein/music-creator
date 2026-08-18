@@ -130,8 +130,8 @@ export const spawnManagedProcess: ProcessSpawner = async (invocation) => {
         ? {
             resourceUsage: {
               maxRssBytes: usage.maxRSS,
-              userCpuMicros: usage.cpuTime.user,
-              systemCpuMicros: usage.cpuTime.system,
+              userCpuMicros: Number(usage.cpuTime.user),
+              systemCpuMicros: Number(usage.cpuTime.system),
             },
           }
         : {}),

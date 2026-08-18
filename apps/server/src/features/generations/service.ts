@@ -9,6 +9,7 @@ import {
 import { DomainError, type GenerationRequest } from "@music-creator/domain";
 import type { MusicEngine } from "../../engine/music-engine";
 import type { EventNotifier } from "../../runtime/event-notifier";
+import { isUnsafeRetryDuration, unsafeRetryError } from "./safety";
 
 export interface GenerationServiceOptions {
   database: AppDatabase;
@@ -96,6 +97,9 @@ export class GenerationService {
         "JOB_NOT_RETRYABLE",
         "Only failed or cancelled generations can be retried.",
       );
+    }
+    if (isUnsafeRetryDuration(original.request.durationSeconds)) {
+      throw unsafeRetryError(original.request.durationSeconds);
     }
     const created = this.jobs.enqueue(original.request, {
       attemptOfJobId: original.id,

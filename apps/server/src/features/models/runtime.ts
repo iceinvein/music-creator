@@ -246,6 +246,33 @@ export class LocalModelRuntime implements ModelRuntime {
     return health;
   }
 
+  async ensureReady(): Promise<EngineHealth> {
+    try {
+      return await this.start(ACE_STEP_MANIFEST.modelId);
+    } catch (error) {
+      if (
+        !(error instanceof DomainError) ||
+        error.code !== "ENGINE_ALREADY_RUNNING"
+      ) {
+        throw error;
+      }
+    }
+
+    const deadline = this.now() + 120_000;
+    while (this.now() <= deadline) {
+      const health = await this.engine
+        .health(AbortSignal.timeout(5_000))
+        .catch((): EngineHealth => ({ status: "unavailable" }));
+      if (health.status === "ready") return health;
+      if (this.processManager.state !== "starting") break;
+      await this.sleep(500);
+    }
+    throw new DomainError(
+      "ENGINE_UNAVAILABLE",
+      "The local engine did not become ready for the queued generation.",
+    );
+  }
+
   async benchmark(): Promise<ModelBenchmarkResult> {
     if (this.benchmarkRunning) {
       throw new DomainError(

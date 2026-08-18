@@ -53,6 +53,11 @@ const errors: Record<string, ErrorDefinition> = {
   GENERATION_NOT_FOUND: { status: 404 },
   JOB_NOT_CANCELLABLE: { status: 409 },
   JOB_NOT_RETRYABLE: { status: 409 },
+  RETRY_DURATION_UNSAFE: {
+    status: 409,
+    message: "This saved generation is too long to retry automatically.",
+    action: "Start a new 30-second generation from the composer instead.",
+  },
   JOB_STATE_CONFLICT: {
     status: 409,
     action: "Refresh the conversation before trying again.",

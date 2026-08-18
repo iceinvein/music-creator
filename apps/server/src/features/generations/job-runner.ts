@@ -11,12 +11,14 @@ import {
 } from "../../diagnostics/logger";
 import type {
   EngineGenerationRequest,
+  EngineHealth,
   EngineJobStatus,
   MusicEngine,
 } from "../../engine/music-engine";
 import type { EventNotifier } from "../../runtime/event-notifier";
 import { ManagedPaths } from "../media/managed-paths";
 import { toPublicGenerationError } from "./error-mapping";
+import { isUnsafeAutomaticRetry, unsafeRetryError } from "./safety";
 
 export interface GenerationCompletion {
   outputPath: string;
@@ -40,6 +42,7 @@ export interface JobRunnerOptions {
   completionHandler?: GenerationCompletionHandler;
   logger?: DiagnosticLogger;
   engineDiagnostics?: () => unknown;
+  ensureEngineReady?: () => Promise<EngineHealth>;
 }
 
 export class JobRunner {
@@ -55,6 +58,7 @@ export class JobRunner {
   private readonly completionHandler: GenerationCompletionHandler;
   private readonly logger: DiagnosticLogger;
   private readonly engineDiagnostics: (() => unknown) | undefined;
+  private readonly ensureEngineReady: (() => Promise<EngineHealth>) | undefined;
   private running = false;
   private stopping = false;
   private loop: Promise<void> | undefined;
@@ -74,6 +78,7 @@ export class JobRunner {
     this.now = options.now ?? Date.now;
     this.logger = options.logger ?? noopDiagnosticLogger;
     this.engineDiagnostics = options.engineDiagnostics;
+    this.ensureEngineReady = options.ensureEngineReady;
     this.completionHandler =
       options.completionHandler ??
       (async (_job, completion) => {
@@ -108,14 +113,83 @@ export class JobRunner {
   }
 
   async runNext(): Promise<boolean> {
+    if (this.jobs.countByStatus("queued") === 0) return false;
     const health = await this.engine
       .health(AbortSignal.timeout(5_000))
       .catch(() => ({ status: "unavailable" as const }));
-    if (health.status !== "ready") return false;
+    if (health.status !== "ready" && !this.ensureEngineReady) {
+      await this.logger
+        .write({
+          level: "warn",
+          event: "generation.queue.blocked",
+          context: {
+            reason: "engine_not_ready",
+            engineStatus: health.status,
+            queuedJobs: this.jobs.countByStatus("queued"),
+          },
+        })
+        .catch(() => undefined);
+      return false;
+    }
 
     const claimed = this.jobs.claimOldestQueued();
     if (!claimed) return false;
     this.notifier.notify(claimed.job.conversationId);
+    await this.logger
+      .write({
+        level: "info",
+        event: "generation.job.claimed",
+        jobId: claimed.job.id,
+        context: {
+          durationSeconds: claimed.job.request.durationSeconds,
+          attemptOfJobId: claimed.job.attemptOfJobId,
+          engineStatus: health.status,
+        },
+      })
+      .catch(() => undefined);
+
+    if (isUnsafeAutomaticRetry(claimed.job)) {
+      await this.fail(
+        claimed.job.id,
+        unsafeRetryError(claimed.job.request.durationSeconds),
+      );
+      return true;
+    }
+
+    if (health.status !== "ready") {
+      await this.logger
+        .write({
+          level: "info",
+          event: "generation.engine.auto_starting",
+          jobId: claimed.job.id,
+          context: { previousStatus: health.status },
+        })
+        .catch(() => undefined);
+      try {
+        const started = await this.ensureEngineReady!();
+        if (started.status !== "ready") {
+          throw new DomainError(
+            "ENGINE_UNAVAILABLE",
+            "The local engine did not become ready for the queued generation.",
+          );
+        }
+        await this.logger
+          .write({
+            level: "info",
+            event: "generation.engine.ready",
+            jobId: claimed.job.id,
+            context: {
+              modelId: started.modelId,
+              device: started.device,
+            },
+          })
+          .catch(() => undefined);
+      } catch (error) {
+        await this.fail(claimed.job.id, error);
+        return true;
+      }
+    }
+
     await this.process(claimed.job);
     return true;
   }
@@ -283,6 +357,14 @@ export class JobRunner {
   private transition(id: string, status: Parameters<JobRepository["transition"]>[1]) {
     const result = this.jobs.transition(id, status);
     this.notifier.notify(result.job.conversationId);
+    void this.logger
+      .write({
+        level: "info",
+        event: "generation.job.stage_changed",
+        jobId: id,
+        context: { stage: status },
+      })
+      .catch(() => undefined);
     return result.job;
   }
 

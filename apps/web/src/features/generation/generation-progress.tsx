@@ -24,7 +24,11 @@ export const stageCopy = {
 
 const activeStages = new Set<JobStatus>(Object.keys(stageCopy) as JobStatus[]);
 const modelErrorCodes = new Set(["MODEL_UNAVAILABLE", "INSUFFICIENT_MEMORY"]);
-const invalidRetryCodes = new Set(["INVALID_AUDIO", "REFERENCE_NOT_FOUND"]);
+const invalidRetryCodes = new Set([
+  "INVALID_AUDIO",
+  "REFERENCE_NOT_FOUND",
+  "RETRY_DURATION_UNSAFE",
+]);
 
 function elapsedTime(seconds: number): string {
   const wholeSeconds = Math.max(Math.floor(seconds), 0);

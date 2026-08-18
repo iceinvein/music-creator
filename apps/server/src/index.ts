@@ -95,7 +95,10 @@ const jobRunner = new JobRunner({
   },
   logger,
   ...(localModelRuntime
-    ? { engineDiagnostics: () => localModelRuntime.engineDiagnostics() }
+    ? {
+        engineDiagnostics: () => localModelRuntime.engineDiagnostics(),
+        ensureEngineReady: () => localModelRuntime.ensureReady(),
+      }
     : {}),
 });
 await recoverInterruptedJobs(database, eventNotifier, logger);
@@ -104,24 +107,82 @@ jobRunner.start();
 const server = Bun.serve({
   hostname: config.host,
   port: config.port,
-  fetch(request, server) {
+  async fetch(request, server) {
+    const startedAt = performance.now();
+    const requestId = Bun.randomUUIDv7();
     const path = new URL(request.url).pathname;
     if (shouldDisableRequestTimeout(request.method, path)) {
       server.timeout(request, 0);
     }
-    return app.fetch(request);
+    try {
+      const response = await app.fetch(request);
+      try {
+        response.headers.set("x-request-id", requestId);
+      } catch {
+        // Some native responses expose immutable headers.
+      }
+      void logger
+        .write({
+          level:
+            response.status >= 500
+              ? "error"
+              : response.status >= 400
+                ? "warn"
+                : "info",
+          event: "http.request.completed",
+          requestId,
+          context: {
+            method: request.method,
+            route: path,
+            status: response.status,
+            durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
+          },
+        })
+        .catch(() => undefined);
+      return response;
+    } catch (error) {
+      void logger
+        .write({
+          level: "error",
+          event: "http.request.failed",
+          requestId,
+          context: {
+            method: request.method,
+            route: path,
+            durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
+            error,
+          },
+        })
+        .catch(() => undefined);
+      throw error;
+    }
   },
 });
 
-console.log(`Music Creator API listening on ${server.url}`);
+await logger.write({
+  level: "info",
+  event: "server.started",
+  context: {
+    url: server.url.toString(),
+    engine: config.engine,
+    dataDirectory: config.dataDirectory,
+  },
+});
 
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  await logger
+    .write({ level: "info", event: "server.stopping" })
+    .catch(() => undefined);
   server.stop(false);
   await jobRunner.stop();
   await modelRuntime.shutdown?.();
+  await logger
+    .write({ level: "info", event: "server.stopped" })
+    .catch(() => undefined);
+  await logger.flush();
   process.exit(0);
 }
 

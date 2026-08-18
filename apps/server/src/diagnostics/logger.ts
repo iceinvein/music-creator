@@ -14,6 +14,7 @@ export interface DiagnosticLogInput {
   diagnosticId: string;
   code: string;
   jobId?: string;
+  requestId?: string;
   context?: Readonly<Record<string, unknown>>;
 }
 
@@ -21,6 +22,7 @@ export interface OperationalLogInput {
   level: DiagnosticLogLevel;
   event: string;
   jobId?: string;
+  requestId?: string;
   context?: Readonly<Record<string, unknown>>;
 }
 
@@ -36,6 +38,9 @@ export interface DiagnosticLoggerOptions {
   maxBytes?: number;
   maxFiles?: number;
   now?: () => Date;
+  service?: string;
+  stdout?: boolean;
+  writeStdout?: (line: string) => unknown;
 }
 
 const redactedKeys = /prompt|lyrics|token|authorization|cookie|password|secret/i;
@@ -54,10 +59,24 @@ function isAbsolutePath(value: string): boolean {
   return isAbsolute(value) || windowsAbsolutePath.test(value);
 }
 
+function isSafeNetworkValue(value: string, key: string): boolean {
+  if (key === "route") return /^\/api(?:\/|$)[A-Za-z0-9_./:-]*$/u.test(value);
+  if (key !== "url") return false;
+  try {
+    const parsed = new URL(value);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function redactEmbeddedSecrets(value: string): string {
   return value
     .replace(/\/(?:Users|home)\/[^\s"']+/g, "[REDACTED_PATH]")
-    .replace(/[A-Za-z]:[\\/][^\s"']+/g, "[REDACTED_PATH]")
+    .replace(/\b[A-Za-z]:[\\/][^\s"']+/g, "[REDACTED_PATH]")
     .replace(
       /\bauthorization\b\s*[:=]?\s*(?:bearer\s+)?[^\s,;]+/gi,
       "authorization [REDACTED]",
@@ -77,7 +96,9 @@ function sanitise(
   if (redactedKeys.test(key)) return "[REDACTED]";
   if (depth > maxContextDepth) return "[TRUNCATED]";
   if (typeof value === "string") {
-    if (isAbsolutePath(value)) return "[REDACTED_PATH]";
+    if (!isSafeNetworkValue(value, key) && isAbsolutePath(value)) {
+      return "[REDACTED_PATH]";
+    }
     return boundedString(redactEmbeddedSecrets(value));
   }
   if (
@@ -138,6 +159,8 @@ class JsonLinesDiagnosticLogger implements DiagnosticLogger {
   private readonly maxBytes: number;
   private readonly maxFiles: number;
   private readonly now: () => Date;
+  private readonly service: string;
+  private readonly writeStdout: ((line: string) => unknown) | undefined;
   private queue: Promise<void> = Promise.resolve();
 
   constructor(options: DiagnosticLoggerOptions) {
@@ -145,6 +168,11 @@ class JsonLinesDiagnosticLogger implements DiagnosticLogger {
     this.maxBytes = options.maxBytes ?? 20 * 1024 * 1024;
     this.maxFiles = Math.max(options.maxFiles ?? 5, 1);
     this.now = options.now ?? (() => new Date());
+    this.service = options.service ?? "music-creator-api";
+    this.writeStdout =
+      options.stdout === false
+        ? undefined
+        : (options.writeStdout ?? ((line) => process.stdout.write(line)));
   }
 
   write(input: AppLogInput): Promise<void> {
@@ -159,16 +187,29 @@ class JsonLinesDiagnosticLogger implements DiagnosticLogger {
 
   private async append(input: AppLogInput): Promise<void> {
     const line = `${JSON.stringify({
+      schemaVersion: 1,
       timestamp: this.now().toISOString(),
       level: input.level,
+      service: this.service,
+      pid: process.pid,
       ...("event" in input
         ? { event: input.event }
-        : { diagnosticId: input.diagnosticId, code: input.code }),
+        : {
+            event: "diagnostic.recorded",
+            diagnosticId: input.diagnosticId,
+            code: input.code,
+          }),
       ...(input.jobId ? { jobId: input.jobId } : {}),
+      ...(input.requestId ? { requestId: input.requestId } : {}),
       ...(input.context
         ? { context: boundedContext(input.context) }
         : {}),
     })}\n`;
+    try {
+      this.writeStdout?.(line);
+    } catch {
+      // File logging remains available if the process output stream is closed.
+    }
     await mkdir(dirname(this.logPath), { recursive: true });
     if ((await fileSize(this.logPath)) + Buffer.byteLength(line) > this.maxBytes) {
       await this.rotate();

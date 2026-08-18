@@ -50,7 +50,10 @@ async function generationContext(failure?: { code: string; message: string }) {
     title: "Recovery test",
   });
   const service = new GenerationService({ database, engine, notifier });
-  const logger = createDiagnosticLogger({ logsDirectory: join(root, "logs") });
+  const logger = createDiagnosticLogger({
+    logsDirectory: join(root, "logs"),
+    stdout: false,
+  });
   const generationRequest = {
     conversationId: conversation.id,
     prompt: "A private recovery prompt",
@@ -125,9 +128,11 @@ describe("generation recovery diagnostics", () => {
 
   it("writes bounded JSON lines without prompts, lyrics, tokens, or user paths", async () => {
     const logsDirectory = await temporaryLogsDirectory();
+    const stdout: string[] = [];
     const logger = createDiagnosticLogger({
       logsDirectory,
       now: () => new Date("2026-08-17T04:05:06.000Z"),
+      writeStdout: (line) => stdout.push(line),
     });
 
     await logger.write({
@@ -139,6 +144,8 @@ describe("generation recovery diagnostics", () => {
         prompt: "a private song idea",
         lyrics: "private words",
         sourcePath: "/Users/person/Music/private-reference.wav",
+        url: "http://127.0.0.1:3001/",
+        route: "/api/generations/example",
         apiToken: "secret-token",
         optionalDetail: undefined,
         note: "authorization: Bearer private-token at /Users/person/private.txt",
@@ -151,8 +158,12 @@ describe("generation recovery diagnostics", () => {
       (await readFile(join(logsDirectory, "app.log"), "utf8")).trim(),
     ) as Record<string, unknown>;
     expect(entry).toMatchObject({
+      schemaVersion: 1,
       timestamp: "2026-08-17T04:05:06.000Z",
       level: "error",
+      service: "music-creator-api",
+      pid: process.pid,
+      event: "diagnostic.recorded",
       diagnosticId: "MC-AB12CD34",
       code: "MODEL_UNAVAILABLE",
       jobId: "018ff95e-0f1f-7ba0-a453-d92a96987d3e",
@@ -160,12 +171,15 @@ describe("generation recovery diagnostics", () => {
         prompt: "[REDACTED]",
         lyrics: "[REDACTED]",
         sourcePath: "[REDACTED_PATH]",
+        url: "http://127.0.0.1:3001/",
+        route: "/api/generations/example",
         apiToken: "[REDACTED]",
       },
     });
     expect(JSON.stringify(entry)).not.toContain("private");
     expect(JSON.stringify(entry)).not.toContain("optionalDetail");
     expect(JSON.stringify(entry).length).toBeLessThan(2_000);
+    expect(stdout).toEqual([`${JSON.stringify(entry)}\n`]);
   });
 
   it("does not expose unexpected runtime messages in the public error", () => {
@@ -188,6 +202,7 @@ describe("generation recovery diagnostics", () => {
       logsDirectory,
       maxBytes: 250,
       maxFiles: 3,
+      stdout: false,
     });
 
     for (let index = 0; index < 8; index += 1) {
@@ -282,11 +297,19 @@ describe("generation recovery diagnostics", () => {
       },
     });
     const logText = await readFile(join(context.root, "logs", "app.log"), "utf8");
-    const log = JSON.parse(logText.trim()) as {
-      context: Record<string, unknown>;
-    };
+    const log = logText
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            diagnosticId?: string;
+            context: Record<string, unknown>;
+          },
+      )
+      .find((entry) => entry.diagnosticId === diagnosticId);
     expect(logText).toContain(diagnosticId ?? "missing-id");
-    expect(log.context).toMatchObject({
+    expect(log?.context).toMatchObject({
       stage: "generating",
       durationSeconds: 30,
       mode: "create",
