@@ -3465,8 +3465,15 @@ audio[data-testid="global-audio"] {
   background: #19191b;
 }
 
+.model-rack > footer.model-runtime {
+  min-height: 76px;
+  justify-content: flex-start;
+  gap: 18px;
+}
+
 .model-rack__healthy {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 7px;
   color: #98d8b9;
@@ -3475,6 +3482,57 @@ audio[data-testid="global-audio"] {
 
 .model-rack__healthy svg {
   width: 13px;
+}
+
+.model-rack__healthy > span {
+  display: grid;
+  gap: 3px;
+}
+
+.model-rack__healthy strong {
+  font-size: 9.5px;
+  font-weight: 620;
+}
+
+.model-rack__healthy small {
+  color: #74727b;
+  font-family: var(--font-mono);
+  font-size: 8px;
+}
+
+.model-runtime__facts {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(68px, 1fr));
+  gap: 14px;
+  margin: 0;
+}
+
+.model-runtime__facts div {
+  min-width: 0;
+}
+
+.model-runtime__facts dt {
+  color: #74727b;
+  font-size: 8px;
+}
+
+.model-runtime__facts dd {
+  overflow: hidden;
+  margin: 4px 0 0;
+  color: #c6c3cc;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-stop {
+  flex: 0 0 auto;
+  color: #b7b4be;
+  border-color: #3b3942;
+  background: #1d1d20;
 }
 
 .model-layout > aside {
@@ -4556,6 +4614,25 @@ audio[data-testid="global-audio"] {
   .model-source a,
   .model-source strong {
     max-width: 100%;
+  }
+
+  .model-rack > footer.model-runtime {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-inline: 16px;
+  }
+
+  .model-runtime__facts {
+    order: 3;
+    width: 100%;
+    flex-basis: 100%;
+    padding-top: 11px;
+    border-top: 1px solid #29282e;
+  }
+
+  .model-stop {
+    margin-inline-start: auto;
+    min-height: 44px;
   }
 
   .benchmark-result {

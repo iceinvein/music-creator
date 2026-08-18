@@ -14,6 +14,7 @@ export interface ModelRuntime {
   setup(): Promise<SetupStatus>;
   install(modelId: string): Promise<ModelInstallationResult>;
   start(modelId: string): Promise<EngineHealth>;
+  stop(modelId: string): Promise<{ status: "stopped" }>;
   benchmark(): Promise<ModelBenchmarkResult>;
   shutdown?(): Promise<void>;
 }
@@ -37,6 +38,7 @@ function modelError(
     case "MODEL_INSTALL_ALREADY_RUNNING":
     case "BENCHMARK_ALREADY_RUNNING":
     case "ENGINE_ALREADY_RUNNING":
+    case "ENGINE_BUSY":
     case "MODEL_NOT_INSTALLED":
     case "MODEL_SOURCE_MISMATCH":
       return context.json(body, 409);
@@ -62,6 +64,13 @@ export function createModelRoutes(runtime: ModelRuntime) {
     .post("/models/:modelId/start", async (context) => {
       try {
         return context.json(await runtime.start(context.req.param("modelId")));
+      } catch (error) {
+        return modelError(context, error);
+      }
+    })
+    .post("/models/:modelId/stop", async (context) => {
+      try {
+        return context.json(await runtime.stop(context.req.param("modelId")));
       } catch (error) {
         return modelError(context, error);
       }

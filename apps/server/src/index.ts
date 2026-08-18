@@ -61,6 +61,7 @@ const modelRuntime: ModelRuntime =
   config.engine === "fake"
     ? new FakeModelRuntime(paths)
     : localModelRuntime!;
+await localModelRuntime?.recoverEngineProcess();
 const media = createMediaTools({
   ffmpegCommand: config.ffmpegCommand,
   ffprobeCommand: config.ffprobeCommand,
@@ -99,6 +100,8 @@ const jobRunner = new JobRunner({
     ? {
         engineDiagnostics: () => localModelRuntime.engineDiagnostics(),
         ensureEngineReady: () => localModelRuntime.ensureReady(),
+        engineActivity: (operation) =>
+          localModelRuntime.withEngineActivity(operation),
       }
     : {}),
 });

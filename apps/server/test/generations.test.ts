@@ -236,6 +236,8 @@ describe("generation API", () => {
     const context = testContext();
     let firstHealthCheck = true;
     let startCalls = 0;
+    let activityCalls = 0;
+    let activityActive = false;
     const engine: MusicEngine = {
       capabilities: (signal) => context.engine.capabilities(signal),
       health: (signal) => {
@@ -268,14 +270,26 @@ describe("generation API", () => {
       paths: context.paths,
       pollIntervalMs: 0,
       ensureEngineReady: async () => {
+        expect(activityActive).toBe(true);
         startCalls += 1;
         return { status: "ready", modelId: "test-model" };
+      },
+      engineActivity: async (operation) => {
+        activityCalls += 1;
+        activityActive = true;
+        try {
+          return await operation();
+        } finally {
+          activityActive = false;
+        }
       },
     });
 
     await expect(runner.runNext()).resolves.toBe(true);
 
     expect(startCalls).toBe(1);
+    expect(activityCalls).toBe(1);
+    expect(activityActive).toBe(false);
     expect(service.get(created.job.id)).toMatchObject({ status: "completed" });
   });
 

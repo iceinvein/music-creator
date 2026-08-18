@@ -56,6 +56,10 @@ export class FakeModelRuntime implements ModelRuntime {
     return { status: "ready", device: "test", modelId };
   }
 
+  async stop() {
+    return { status: "stopped" as const };
+  }
+
   async benchmark() {
     return {
       modelId: "fake-model",

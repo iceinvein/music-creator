@@ -291,6 +291,10 @@ describe("AceStepProcessManager", () => {
       sleep: async (milliseconds) => {
         clock += milliseconds;
       },
+      resourceReader: async (pid) => ({
+        memoryBytes: pid * 1_000_000,
+        peakMemoryBytes: pid * 2_000_000,
+      }),
     });
 
     const starting = manager.start();
@@ -315,6 +319,10 @@ describe("AceStepProcessManager", () => {
       ACESTEP_CONFIG_PATH: "acestep-v15-turbo",
       ACESTEP_LM_MODEL_PATH: "acestep-5Hz-lm-1.7B",
       ACESTEP_TMPDIR: join(root, "engine-output", "ace-step"),
+    });
+    await expect(manager.resources()).resolves.toEqual({
+      memoryBytes: 42_000_000,
+      peakMemoryBytes: 84_000_000,
     });
     await manager.stop();
     expect(manager.state).toBe("stopped");
@@ -356,6 +364,54 @@ describe("AceStepProcessManager", () => {
 
     expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
     expect(clock).toBe(5_000);
+  });
+
+  it("adopts a verified ACE-Step listener left behind by a Bun reload", async () => {
+    const root = temporaryDirectory();
+    const installDirectory = join(root, "runtime", "ace-step-v0.1.8");
+    mkdirSync(installDirectory, { recursive: true });
+    const signals: string[] = [];
+    let resolveExit: (result: ManagedProcessExit) => void = () => undefined;
+    const manager = new AceStepProcessManager({
+      paths: new ManagedPaths(root),
+      installDirectory,
+      health: async () => ({ status: "ready" }),
+      spawner: async () => {
+        throw new Error("An adopted listener must not spawn a second engine.");
+      },
+      existingProcessFinder: async ({ entrypoint, host, port }) => {
+        expect(entrypoint).toBe(
+          join(installDirectory, ".venv", "bin", "acestep-api"),
+        );
+        expect({ host, port }).toEqual({ host: "127.0.0.1", port: 8001 });
+        return {
+          startedAt: 1_000,
+          process: {
+            pid: 84,
+            exited: new Promise((resolve) => {
+              resolveExit = resolve;
+            }),
+            logsFlushed: Promise.resolve(),
+            kill(signal) {
+              signals.push(signal);
+              resolveExit({ exitCode: 0, signalCode: signal });
+            },
+          },
+        };
+      },
+      now: () => 61_000,
+    });
+
+    await expect(manager.adoptExisting()).resolves.toBe(true);
+    expect(manager.diagnostics()).toEqual({
+      state: "ready",
+      pid: 84,
+      startedAt: 1_000,
+    });
+    await manager.stop();
+
+    expect(signals).toEqual(["SIGTERM"]);
+    expect(manager.state).toBe("stopped");
   });
 
   it("records an unexpected process exit with its signal and peak memory", async () => {
@@ -440,6 +496,9 @@ describe("AceStepProcessManager", () => {
         );
       },
       start: async () => ({ status: "ready" as const }),
+      stop: async () => {
+        throw new DomainError("ENGINE_BUSY", "Engine is working.");
+      },
       benchmark: async () => {
         throw new DomainError(
           "BENCHMARK_ALREADY_RUNNING",
@@ -457,11 +516,93 @@ describe("AceStepProcessManager", () => {
     expect(
       await app.request("/api/setup/benchmark", { method: "POST" }),
     ).toMatchObject({ status: 409 });
+    expect(
+      await app.request("/api/setup/models/ace-step/stop", {
+        method: "POST",
+      }),
+    ).toMatchObject({ status: 409 });
     sqlite.close();
   });
 });
 
 describe("LocalModelRuntime", () => {
+  it("blocks stop while active and shuts the engine down after three idle minutes", async () => {
+    const root = temporaryDirectory();
+    const sqlite = new Database(":memory:");
+    const database = createDatabase(sqlite);
+    migrateDatabase(database);
+    let processState: "ready" | "stopped" = "ready";
+    let stopCalls = 0;
+    let finishWork: (() => void) | undefined;
+    let fireIdleTimer: (() => void) | undefined;
+    const runtime = new LocalModelRuntime({
+      database,
+      paths: new ManagedPaths(root),
+      runner: new RecordingCommandRunner(),
+      engine: new FakeMusicEngine({
+        outputDirectory: join(root, "engine-output", "ace-step"),
+        pollsBeforeCompletion: 1,
+      }),
+      processManager: {
+        get state() {
+          return processState;
+        },
+        async start() {
+          processState = "ready";
+          return { status: "ready" as const, device: "mps" };
+        },
+        async stop() {
+          stopCalls += 1;
+          processState = "stopped";
+        },
+        diagnostics: () => ({
+          state: processState,
+          pid: 42,
+          startedAt: 1_000,
+        }),
+        resources: async () => ({
+          memoryBytes: 28_000_000_000,
+          peakMemoryBytes: 55_000_000_000,
+        }),
+      },
+      now: () => 61_000,
+      idleShutdownMs: 180_000,
+      idleSleep: () =>
+        new Promise((resolve) => {
+          fireIdleTimer = resolve;
+        }),
+    });
+
+    const work = runtime.withEngineActivity(
+      () =>
+        new Promise<void>((resolve) => {
+          finishWork = resolve;
+        }),
+    );
+    await expect(runtime.stop(ACE_STEP_MANIFEST.modelId)).rejects.toMatchObject({
+      code: "ENGINE_BUSY",
+    });
+    finishWork?.();
+    await work;
+
+    const setup = await runtime.setup();
+    expect(setup.engineProcess).toEqual({
+      pid: 42,
+      startedAt: 1_000,
+      uptimeMs: 60_000,
+      memoryBytes: 28_000_000_000,
+      peakMemoryBytes: 55_000_000_000,
+      activeOperations: 0,
+      idleShutdownAt: 241_000,
+    });
+    fireIdleTimer?.();
+    await Bun.sleep(0);
+
+    expect(stopCalls).toBe(1);
+    expect(String(processState)).toBe("stopped");
+    sqlite.close();
+  });
+
   it("rejects a second benchmark before the first health check completes", async () => {
     const root = temporaryDirectory();
     const sqlite = new Database(":memory:");
@@ -494,7 +635,7 @@ describe("LocalModelRuntime", () => {
 });
 
 describe("setup RPC routes", () => {
-  it("exposes setup, install, start, and benchmark through the Hono app", async () => {
+  it("exposes setup, install, start, stop, and benchmark through the Hono app", async () => {
     const sqlite = new Database(":memory:");
     const database = createDatabase(sqlite);
     migrateDatabase(database);
@@ -529,6 +670,10 @@ describe("setup RPC routes", () => {
         calls.push(`start:${modelId}`);
         return { status: "ready", device: "mps" };
       },
+      async stop(modelId) {
+        calls.push(`stop:${modelId}`);
+        return { status: "stopped" };
+      },
       async benchmark() {
         calls.push("benchmark");
         return {
@@ -558,6 +703,13 @@ describe("setup RPC routes", () => {
     ).toBe(200);
     expect(
       (
+        await app.request("/api/setup/models/ace-step/stop", {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
         await app.request("/api/setup/benchmark", { method: "POST" })
       ).status,
     ).toBe(200);
@@ -565,6 +717,7 @@ describe("setup RPC routes", () => {
       "setup",
       "install:ace-step",
       "start:ace-step",
+      "stop:ace-step",
       "benchmark",
     ]);
     sqlite.close();

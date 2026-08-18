@@ -8,6 +8,7 @@ import {
   HardDrive,
   LoaderCircle,
   Play,
+  Square,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiClient, ApiError } from "@/api/client";
@@ -20,6 +21,14 @@ function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${Math.max(bytes / 1024, 0).toFixed(1)} KB`;
+}
+
+function formatElapsed(milliseconds: number): string {
+  const totalSeconds = Math.max(Math.floor(milliseconds / 1_000), 0);
+  const hours = Math.floor(totalSeconds / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m ${totalSeconds % 60}s`;
 }
 
 const prerequisiteNames = {
@@ -62,10 +71,24 @@ export function ModelsPage() {
   const startMutation = useMutation({
     mutationFn: (modelId: string) => apiClient.startModel(modelId),
     onSuccess: async () => {
+      setMessage("Engine started. It will stop after three idle minutes.");
       await queryClient.invalidateQueries({ queryKey: queryKeys.setup });
     },
     onError: (error) =>
       setMessage(error instanceof ApiError ? error.message : "The local engine could not start."),
+  });
+  const stopMutation = useMutation({
+    mutationFn: (modelId: string) => apiClient.stopModel(modelId),
+    onSuccess: async () => {
+      setMessage("Engine stopped. Local model memory has been released.");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.setup });
+    },
+    onError: (error) =>
+      setMessage(
+        error instanceof ApiError
+          ? error.message
+          : "The local engine could not be stopped.",
+      ),
   });
   const benchmarkMutation = useMutation({
     mutationFn: () => apiClient.benchmarkModel(),
@@ -84,6 +107,12 @@ export function ModelsPage() {
   }, [installMutation.isPending, setupQuery.refetch]);
 
   useEffect(() => {
+    if (setup?.engine !== "ready") return;
+    const timer = window.setInterval(() => void setupQuery.refetch(), 5_000);
+    return () => window.clearInterval(timer);
+  }, [setup?.engine, setupQuery.refetch]);
+
+  useEffect(() => {
     if (setup?.model.benchmark) setBenchmark(setup.model.benchmark);
   }, [setup?.model.benchmark]);
 
@@ -98,7 +127,11 @@ export function ModelsPage() {
   const prerequisitesReady = setup.prerequisites.every(({ status }) => status === "ready");
   const installed = model.installStatus === "ready";
   const ready = setup.engine === "ready";
-  const busy = installMutation.isPending || startMutation.isPending;
+  const engineInUse = (setup.engineProcess?.activeOperations ?? 0) > 0;
+  const busy =
+    installMutation.isPending ||
+    startMutation.isPending ||
+    stopMutation.isPending;
 
   return (
     <div className="page-frame model-page">
@@ -160,7 +193,7 @@ export function ModelsPage() {
             <div><span>Licence</span><strong>{model.license} licence</strong></div>
           </div>
 
-          <footer>
+          <footer className={ready ? "model-runtime" : undefined}>
             {!installed ? (
               <Button
                 disabled={!prerequisitesReady || busy}
@@ -179,7 +212,65 @@ export function ModelsPage() {
                 {startMutation.isPending ? "Starting" : "Start engine"}
               </Button>
             ) : (
-              <span className="model-rack__healthy"><Check /> Health check passed</span>
+              <>
+                <span className="model-rack__healthy">
+                  <Check aria-hidden="true" />
+                  <span>
+                    <strong>Health check passed</strong>
+                    <small>
+                      {setup.engineProcess
+                        ? `PID ${setup.engineProcess.pid}`
+                        : "Local process responding"}
+                    </small>
+                  </span>
+                </span>
+                {setup.engineProcess ? (
+                  <dl className="model-runtime__facts">
+                    <div>
+                      <dt>Memory</dt>
+                      <dd>
+                        {setup.engineProcess.memoryBytes === undefined
+                          ? "Measuring…"
+                          : formatBytes(setup.engineProcess.memoryBytes)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Uptime</dt>
+                      <dd>{formatElapsed(setup.engineProcess.uptimeMs)}</dd>
+                    </div>
+                    <div>
+                      <dt>Auto-stop</dt>
+                      <dd>
+                        {engineInUse
+                          ? "After current task"
+                          : setup.engineProcess.idleShutdownAt
+                            ? `in ${formatElapsed(setup.engineProcess.idleShutdownAt - Date.now())}`
+                            : "after 3m idle"}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="model-stop"
+                  disabled={busy || benchmarkMutation.isPending || engineInUse}
+                  aria-label="Stop engine"
+                  onClick={() => stopMutation.mutate(model.modelId)}
+                >
+                  {stopMutation.isPending ? (
+                    <LoaderCircle className="is-spinning" />
+                  ) : (
+                    <Square aria-hidden="true" />
+                  )}
+                  {stopMutation.isPending
+                    ? "Stopping"
+                    : engineInUse
+                      ? "Engine in use"
+                      : "Stop engine"}
+                </Button>
+              </>
             )}
           </footer>
         </section>
@@ -205,6 +296,7 @@ export function ModelsPage() {
       <BenchmarkCard
         {...(benchmark ? { benchmark } : {})}
         engineReady={ready}
+        engineBusy={engineInUse || stopMutation.isPending}
         pending={benchmarkMutation.isPending}
         fallbackModelId={model.fallbackModelId}
         fallbackLmModelId={model.fallbackLmModelId}

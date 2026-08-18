@@ -45,6 +45,22 @@ const stoppedSetup = {
   },
 } as const;
 
+function readySetup(activeOperations = 0) {
+  return {
+    ...stoppedSetup,
+    engine: "ready" as const,
+    engineProcess: {
+      pid: 53_452,
+      startedAt: Date.now() - 61 * 60 * 1_000,
+      uptimeMs: 61 * 60 * 1_000,
+      memoryBytes: 28 * 1024 ** 3,
+      peakMemoryBytes: 55 * 1024 ** 3,
+      activeOperations,
+      idleShutdownAt: Date.now() + 3 * 60 * 1_000,
+    },
+  };
+}
+
 const storage = {
   dataDirectory: "/Users/studio/Music Creator/data",
   logsDirectory: "/Users/studio/Music Creator/data/logs",
@@ -74,6 +90,7 @@ beforeEach(() => {
     device: "mps",
     modelId: "acestep-v15-turbo",
   });
+  vi.spyOn(apiClient, "stopModel").mockResolvedValue({ status: "stopped" });
   vi.spyOn(apiClient, "benchmarkModel").mockResolvedValue({
     modelId: "acestep-v15-turbo",
     audioSeconds: 10,
@@ -129,11 +146,43 @@ describe("Models", () => {
     expect(await screen.findByText("Ready for generation")).toBeVisible();
   });
 
+  it("shows live engine memory and releases it with an explicit stop", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getSetup)
+      .mockResolvedValueOnce(readySetup() as never)
+      .mockResolvedValue(stoppedSetup as never);
+    renderProductionApp({ route: "/models" });
+
+    expect(await screen.findByText("28.0 GB")).toBeVisible();
+    expect(screen.getByText("PID 53452")).toBeVisible();
+    expect(screen.getByText("1h 1m")).toBeVisible();
+    expect(screen.getByText(/in 2m|in 3m/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Stop engine" }));
+
+    expect(apiClient.stopModel).toHaveBeenCalledWith("acestep-v15-turbo");
+    expect(
+      await screen.findByText("Engine stopped. Local model memory has been released."),
+    ).toBeVisible();
+    expect(await screen.findByText("Installed, engine stopped")).toBeVisible();
+  });
+
+  it("prevents stop and benchmark actions while the engine is in use", async () => {
+    vi.mocked(apiClient.getSetup).mockResolvedValue(readySetup(1) as never);
+    renderProductionApp({ route: "/models" });
+
+    expect(
+      await screen.findByRole("button", { name: "Stop engine" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Engine in use")).toBeVisible();
+    expect(screen.getByText("After current task")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Run benchmark" })).toBeDisabled();
+  });
+
   it("shows benchmark output and recommends the smaller fallback when slow", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.getSetup).mockResolvedValue({
-      ...stoppedSetup,
-      engine: "ready",
+      ...readySetup(),
     } as never);
     renderProductionApp({ route: "/models" });
 

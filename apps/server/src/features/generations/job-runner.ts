@@ -37,6 +37,8 @@ export type GenerationCompletionHandler = (
   completion: GenerationCompletion,
 ) => Promise<"completed" | void>;
 
+export type EngineActivity = <T>(operation: () => Promise<T>) => Promise<T>;
+
 export interface JobRunnerOptions {
   database: AppDatabase;
   engine: MusicEngine;
@@ -51,6 +53,7 @@ export interface JobRunnerOptions {
   logger?: DiagnosticLogger;
   engineDiagnostics?: () => unknown;
   ensureEngineReady?: () => Promise<EngineHealth>;
+  engineActivity?: EngineActivity;
 }
 
 export class JobRunner {
@@ -69,6 +72,7 @@ export class JobRunner {
   private readonly logger: DiagnosticLogger;
   private readonly engineDiagnostics: (() => unknown) | undefined;
   private readonly ensureEngineReady: (() => Promise<EngineHealth>) | undefined;
+  private readonly engineActivity: EngineActivity | undefined;
   private running = false;
   private stopping = false;
   private loop: Promise<void> | undefined;
@@ -91,6 +95,7 @@ export class JobRunner {
     this.logger = options.logger ?? noopDiagnosticLogger;
     this.engineDiagnostics = options.engineDiagnostics;
     this.ensureEngineReady = options.ensureEngineReady;
+    this.engineActivity = options.engineActivity;
     this.completionHandler =
       options.completionHandler ??
       (async (_job, completion) => {
@@ -130,6 +135,14 @@ export class JobRunner {
     if (generationQueuedAt === undefined && analysisQueuedAt === undefined) {
       return false;
     }
+    const run = () => this.runQueued(generationQueuedAt, analysisQueuedAt);
+    return this.engineActivity ? this.engineActivity(run) : run();
+  }
+
+  private async runQueued(
+    generationQueuedAt: number | undefined,
+    analysisQueuedAt: number | undefined,
+  ): Promise<boolean> {
     const health = await this.engine
       .health(AbortSignal.timeout(5_000))
       .catch(() => ({ status: "unavailable" as const }));

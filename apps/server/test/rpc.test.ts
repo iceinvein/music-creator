@@ -40,6 +40,7 @@ const modelRuntime = {
     bytesOnDisk: 100,
   }),
   start: async () => ({ status: "ready" as const, device: "mps" }),
+  stop: async () => ({ status: "stopped" as const }),
   benchmark: async () => ({
     modelId: "acestep-v15-xl-sft",
     audioSeconds: 10,
@@ -97,6 +98,11 @@ describe("Hono RPC contract", () => {
     expect(installResponse.status).toBe(200);
     const installation = await installResponse.json();
     expect("status" in installation && installation.status).toBe("ready");
+
+    const stopResponse = await client.api.setup.models[":modelId"].stop.$post({
+      param: { modelId: "ace-step" },
+    });
+    expect(stopResponse.status).toBe(200);
   });
 
   it("infers generation lifecycle requests from the route tree", async () => {

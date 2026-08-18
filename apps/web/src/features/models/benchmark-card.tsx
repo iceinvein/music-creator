@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 export function BenchmarkCard({
   benchmark,
   engineReady,
+  engineBusy,
   pending,
   fallbackModelId,
   fallbackLmModelId,
@@ -12,6 +13,7 @@ export function BenchmarkCard({
 }: {
   benchmark?: ModelBenchmark;
   engineReady: boolean;
+  engineBusy: boolean;
   pending: boolean;
   fallbackModelId: string;
   fallbackLmModelId: string;
@@ -28,7 +30,7 @@ export function BenchmarkCard({
         </div>
         <Button
           variant="outline"
-          disabled={!engineReady || pending}
+          disabled={!engineReady || engineBusy || pending}
           aria-label="Run benchmark"
           onClick={onRun}
         >

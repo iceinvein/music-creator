@@ -54,9 +54,183 @@ export interface EngineProcessDiagnostics {
   lastExit?: EngineProcessExitDiagnostics;
 }
 
+export interface EngineProcessResources {
+  memoryBytes: number;
+  peakMemoryBytes?: number;
+}
+
+export interface ExistingEngineProcess {
+  process: ManagedProcess;
+  startedAt: number;
+}
+
 export type ProcessSpawner = (
   invocation: ProcessInvocation,
 ) => Promise<ManagedProcess>;
+
+export type ProcessResourceReader = (
+  pid: number,
+) => Promise<EngineProcessResources | undefined>;
+
+export type ExistingEngineProcessFinder = (options: {
+  entrypoint: string;
+  host: string;
+  port: number;
+}) => Promise<ExistingEngineProcess | undefined>;
+
+async function readCommandOutput(command: string[]): Promise<string> {
+  const child = Bun.spawn(command, {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const output = await new Response(child.stdout).text();
+  if ((await child.exited) !== 0) return "";
+  return output;
+}
+
+export const readProcessResources: ProcessResourceReader = async (pid) => {
+  try {
+    if (process.platform === "darwin") {
+      const output = await readCommandOutput([
+        "/usr/bin/footprint",
+        "-p",
+        String(pid),
+        "-f",
+        "bytes",
+        "--noCategories",
+      ]);
+      const memoryBytes = Number(
+        /phys_footprint:\s+(\d+) B/.exec(output)?.[1],
+      );
+      const peakMemoryBytes = Number(
+        /phys_footprint_peak:\s+(\d+) B/.exec(output)?.[1],
+      );
+      if (!Number.isSafeInteger(memoryBytes) || memoryBytes < 0) return undefined;
+      return {
+        memoryBytes,
+        ...(Number.isSafeInteger(peakMemoryBytes) && peakMemoryBytes >= 0
+          ? { peakMemoryBytes }
+          : {}),
+      };
+    }
+
+    const output = await readCommandOutput([
+      "ps",
+      "-o",
+      "rss=",
+      "-p",
+      String(pid),
+    ]);
+    const rssKilobytes = Number(output.trim());
+    if (!Number.isSafeInteger(rssKilobytes) || rssKilobytes < 0) {
+      return undefined;
+    }
+    return { memoryBytes: rssKilobytes * 1_024 };
+  } catch {
+    return undefined;
+  }
+};
+
+function processExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function observeExistingProcess(pid: number): ManagedProcess {
+  let requestedSignal: "SIGTERM" | "SIGKILL" | undefined;
+  const exited = (async (): Promise<ManagedProcessExit> => {
+    while (processExists(pid)) await Bun.sleep(250);
+    return {
+      exitCode: requestedSignal === "SIGKILL" ? 137 : 0,
+      ...(requestedSignal ? { signalCode: requestedSignal } : {}),
+    };
+  })();
+
+  return {
+    pid,
+    exited,
+    logsFlushed: Promise.resolve(),
+    kill(signal) {
+      requestedSignal = signal;
+      try {
+        process.kill(pid, signal);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    },
+  };
+}
+
+export const findExistingEngineProcess: ExistingEngineProcessFinder = async ({
+  entrypoint,
+  host,
+  port,
+}) => {
+  try {
+    const lsof = process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof";
+    const output = await readCommandOutput([
+      lsof,
+      "-nP",
+      `-iTCP@${host}:${port}`,
+      "-sTCP:LISTEN",
+      "-t",
+    ]).catch(() => "");
+    const candidateOutput = output.trim()
+      ? output
+      : await readCommandOutput([
+          process.platform === "darwin" ? "/usr/bin/pgrep" : "pgrep",
+          "-f",
+          entrypoint,
+        ]);
+    const pids = [
+      ...new Set(
+        candidateOutput
+          .split("\n")
+          .map((line) => Number(line.trim()))
+          .filter((pid) => Number.isSafeInteger(pid) && pid > 1),
+      ),
+    ];
+
+    for (const pid of pids) {
+      const command = await readCommandOutput([
+        process.platform === "darwin" ? "/bin/ps" : "ps",
+        "-ww",
+        "-p",
+        String(pid),
+        "-o",
+        "lstart=",
+        "-o",
+        "command=",
+      ]);
+      const match =
+        /^(\w{3}\s+\w{3}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+)$/m.exec(
+          command,
+        );
+      if (
+        !match?.[1] ||
+        !match[2]?.includes(entrypoint) ||
+        !match[2].includes(`--host ${host}`) ||
+        !match[2].includes(`--port ${port}`)
+      ) {
+        continue;
+      }
+      const parsedStartedAt = new Date(match[1]).getTime();
+      return {
+        process: observeExistingProcess(pid),
+        startedAt: Number.isFinite(parsedStartedAt)
+          ? parsedStartedAt
+          : Date.now(),
+      };
+    }
+  } catch {
+    // A missing process-discovery tool is equivalent to no managed process.
+  }
+  return undefined;
+};
 
 async function pumpToWriter(
   stream: ReadableStream<Uint8Array>,
@@ -155,6 +329,8 @@ export interface AceStepProcessManagerOptions {
   now?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
   logger?: DiagnosticLogger;
+  resourceReader?: ProcessResourceReader;
+  existingProcessFinder?: ExistingEngineProcessFinder;
 }
 
 async function directoryExistsAndIsNonEmpty(path: string): Promise<boolean> {
@@ -176,8 +352,11 @@ export class AceStepProcessManager {
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly logger: DiagnosticLogger;
+  private readonly resourceReader: ProcessResourceReader;
+  private readonly existingProcessFinder: ExistingEngineProcessFinder;
   private process: ManagedProcess | undefined;
   private exitHandled: Promise<void> | undefined;
+  private adoption: Promise<boolean> | undefined;
   private startedAt: number | undefined;
   private lastExit: EngineProcessExitDiagnostics | undefined;
   private lifecycle = 0;
@@ -190,6 +369,9 @@ export class AceStepProcessManager {
     this.startupTimeoutMs = options.startupTimeoutMs ?? 120_000;
     this.now = options.now ?? Date.now;
     this.logger = options.logger ?? noopDiagnosticLogger;
+    this.resourceReader = options.resourceReader ?? readProcessResources;
+    this.existingProcessFinder =
+      options.existingProcessFinder ?? findExistingEngineProcess;
     this.sleep =
       options.sleep ??
       ((milliseconds) =>
@@ -203,6 +385,75 @@ export class AceStepProcessManager {
       ...(this.startedAt === undefined ? {} : { startedAt: this.startedAt }),
       ...(this.lastExit ? { lastExit: this.lastExit } : {}),
     };
+  }
+
+  async resources(): Promise<EngineProcessResources | undefined> {
+    const process = this.process;
+    if (!process) return undefined;
+    const resources = await this.resourceReader(process.pid);
+    return this.process === process ? resources : undefined;
+  }
+
+  async adoptExisting(): Promise<boolean> {
+    if (this.process) return true;
+    if (this.adoption) return this.adoption;
+
+    this.adoption = this.adoptExistingProcess().finally(() => {
+      this.adoption = undefined;
+    });
+    return this.adoption;
+  }
+
+  private async adoptExistingProcess(): Promise<boolean> {
+    const existing = await this.existingProcessFinder({
+      entrypoint: join(this.installDirectory, ".venv", "bin", "acestep-api"),
+      host: ACE_STEP_MANIFEST.host,
+      port: ACE_STEP_MANIFEST.port,
+    });
+    if (!existing || this.process) return Boolean(this.process);
+
+    const lifecycle = (this.lifecycle += 1);
+    const { process, startedAt } = existing;
+    this.process = process;
+    this.startedAt = startedAt;
+    this.lastExit = undefined;
+    this.state = "ready";
+    this.exitHandled = process.exited.then(async (result) => {
+      const exitedAt = this.now();
+      const expected =
+        lifecycle !== this.lifecycle || this.process !== process;
+      this.lastExit = {
+        pid: process.pid,
+        exitedAt,
+        uptimeMs: Math.max(exitedAt - startedAt, 0),
+        expected,
+        ...result,
+      };
+      if (this.process === process) {
+        this.process = undefined;
+        this.startedAt = undefined;
+        this.state = "failed";
+      }
+      await this.logger
+        .write({
+          level: expected ? "info" : "error",
+          event: "engine.process.exited",
+          context: { ...this.lastExit, adopted: true },
+        })
+        .catch(() => undefined);
+    });
+    await this.logger
+      .write({
+        level: "info",
+        event: "engine.process.adopted",
+        context: {
+          pid: process.pid,
+          startedAt,
+          engineId: ACE_STEP_MANIFEST.engineId,
+        },
+      })
+      .catch(() => undefined);
+    return true;
   }
 
   async start(): Promise<EngineHealth> {

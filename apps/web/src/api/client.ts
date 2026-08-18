@@ -113,6 +113,10 @@ type StartModelResult = InferResponseType<
   RpcClient["api"]["setup"]["models"][":modelId"]["start"]["$post"],
   200
 >;
+type StopModelResult = InferResponseType<
+  RpcClient["api"]["setup"]["models"][":modelId"]["stop"]["$post"],
+  200
+>;
 type BenchmarkResult = InferResponseType<
   RpcClient["api"]["setup"]["benchmark"]["$post"],
   200
@@ -232,6 +236,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
     async startModel(modelId: string): Promise<StartModelResult> {
       return unwrap(
         await rpc.api.setup.models[":modelId"].start.$post({
+          param: { modelId },
+        }),
+      );
+    },
+
+    async stopModel(modelId: string): Promise<StopModelResult> {
+      return unwrap(
+        await rpc.api.setup.models[":modelId"].stop.$post({
           param: { modelId },
         }),
       );

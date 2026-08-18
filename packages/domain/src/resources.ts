@@ -129,6 +129,15 @@ export interface SetupStatus {
   selectedModelId?: string;
   freeDiskBytes: number;
   mediaLibraryBytes: number;
+  engineProcess?: {
+    pid: number;
+    startedAt: number;
+    uptimeMs: number;
+    memoryBytes?: number;
+    peakMemoryBytes?: number;
+    activeOperations: number;
+    idleShutdownAt?: number;
+  };
   model: {
     engineId: string;
     modelId: string;
