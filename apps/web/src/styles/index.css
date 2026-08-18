@@ -1038,6 +1038,26 @@ a {
   box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
 }
 
+.composer-submit-group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer-submit--secondary {
+  color: #b5b2bd;
+  border-color: #3a3942;
+  background: #1d1d20;
+  box-shadow: none;
+}
+
+.composer-submit--secondary:hover {
+  color: #dedce4;
+  border-color: #4b4955;
+  background: #232327;
+}
+
 .composer-submit svg {
   width: 12px;
   height: 12px;
@@ -4428,8 +4448,17 @@ audio[data-testid="global-audio"] {
     align-items: flex-end;
   }
 
+  .composer__actions--dual {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .composer__chips {
     max-width: calc(100% - 76px);
+  }
+
+  .composer__actions--dual .composer__chips {
+    max-width: none;
   }
 
   .composer__chips button {
@@ -4439,6 +4468,17 @@ audio[data-testid="global-audio"] {
   .composer-submit {
     min-width: 70px;
     padding-inline: 9px;
+  }
+
+  .composer-submit-group--dual {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .composer-submit-group--dual .composer-submit {
+    width: 100%;
+    min-height: 44px;
   }
 
   .generation-panel[data-side="right"] {

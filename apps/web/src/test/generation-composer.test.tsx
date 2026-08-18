@@ -122,12 +122,15 @@ describe("generation composer", () => {
       screen.getByLabelText("Attach audio to describe"),
       new File(["RIFF audio"], "warm-groove.wav", { type: "audio/wav" }),
     );
+    expect(
+      screen.getByRole("button", { name: "Generate from audio" }),
+    ).toBeVisible();
     await user.click(
       screen.getByRole("checkbox", {
-        name: "I have permission to analyze this audio.",
+        name: "I have permission to analyze or generate from this audio.",
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Describe track" }));
+    await user.click(screen.getByRole("button", { name: "Describe audio" }));
 
     await waitFor(() => expect(createAnalysis).toHaveBeenCalledOnce());
     expect(apiClient.uploadReference).toHaveBeenCalledOnce();
@@ -149,12 +152,232 @@ describe("generation composer", () => {
       screen.getByLabelText("Attach audio to describe"),
       new File(["RIFF audio"], "warm-groove.wav", { type: "audio/wav" }),
     );
-    await user.click(screen.getByRole("button", { name: "Describe track" }));
+    await user.click(screen.getByRole("button", { name: "Describe audio" }));
 
     expect(
       screen.getByText(
         "Confirm that you have permission to analyze this audio.",
       ),
+    ).toBeVisible();
+  });
+
+  it("keeps upload passive and offers explicit audio actions", async () => {
+    const user = userEvent.setup();
+    const assistantMessage = assistantStreamingMessageFixture();
+    const userMessage = {
+      ...assistantMessage,
+      id: "018ff95e-0f1f-7ba0-a453-d92a96987d57",
+      role: "user" as const,
+      content: "Describe this track",
+      status: "complete" as const,
+    };
+    const createAnalysis = vi.spyOn(apiClient, "createAnalysis").mockResolvedValue({
+      job: {
+        ...jobFixture(),
+        kind: "analysis",
+        userMessageId: userMessage.id,
+        reference,
+        request: {
+          conversationId,
+          referenceId: reference.id,
+          engineId: "ace-step",
+          modelId: "acestep-v15-turbo",
+        },
+      },
+      userMessage,
+      assistantMessage,
+      events: [],
+    });
+    renderApp(<GenerationComposer conversationId={conversationId} />);
+
+    const prompt = screen.getByRole("textbox", { name: "Track description" });
+    await user.type(prompt, "Make this brighter and more spacious");
+    await user.upload(
+      screen.getByLabelText("Add sample"),
+      new File(["RIFF audio"], "warm-groove.wav", { type: "audio/wav" }),
+    );
+
+    expect(screen.getByRole("button", { name: "Describe audio" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Generate from audio" }),
+    ).toBeVisible();
+    expect(createAnalysis).not.toHaveBeenCalled();
+    expect(apiClient.createGeneration).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "I have permission to analyze or generate from this audio.",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Describe audio" }));
+
+    await waitFor(() => expect(createAnalysis).toHaveBeenCalledOnce());
+    expect(createAnalysis).toHaveBeenCalledWith({
+      conversationId,
+      referenceId: reference.id,
+      engineId: "ace-step",
+      modelId: "acestep-v15-turbo",
+    });
+    expect(apiClient.createGeneration).not.toHaveBeenCalled();
+    expect(prompt).toHaveValue("Make this brighter and more spacious");
+  });
+
+  it("describes a saved attachment without uploading it again", async () => {
+    const user = userEvent.setup();
+    const assistantMessage = assistantStreamingMessageFixture();
+    const userMessage = {
+      ...assistantMessage,
+      id: "018ff95e-0f1f-7ba0-a453-d92a96987d58",
+      role: "user" as const,
+      content: "Which instruments are playing?",
+      status: "complete" as const,
+    };
+    const createAnalysis = vi.spyOn(apiClient, "createAnalysis").mockResolvedValue({
+      job: {
+        ...jobFixture(),
+        kind: "analysis",
+        userMessageId: userMessage.id,
+        reference,
+        request: {
+          conversationId,
+          referenceId: reference.id,
+          question: "Which instruments are playing?",
+          engineId: "ace-step",
+          modelId: "acestep-v15-turbo",
+        },
+      },
+      userMessage,
+      assistantMessage,
+      events: [],
+    });
+    const rendered = renderApp(
+      <GenerationComposer conversationId={conversationId} />,
+      { route: `/chat/${conversationId}` },
+    );
+
+    await act(async () => {
+      await rendered.router.navigate(`/chat/${conversationId}`, {
+        state: {
+          generationDraft: {
+            mode: "describe",
+            prompt: "Which instruments are playing?",
+            existingReference: reference,
+          },
+        },
+      });
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Generate from audio" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Describe audio" }));
+
+    await waitFor(() => expect(createAnalysis).toHaveBeenCalledOnce());
+    expect(apiClient.uploadReference).not.toHaveBeenCalled();
+    expect(createAnalysis).toHaveBeenCalledWith({
+      conversationId,
+      referenceId: reference.id,
+      question: "Which instruments are playing?",
+      engineId: "ace-step",
+      modelId: "acestep-v15-turbo",
+    });
+  });
+
+  it("keeps the reference generation mode when describing saved audio", async () => {
+    const user = userEvent.setup();
+    const rendered = renderApp(
+      <GenerationComposer conversationId={conversationId} />,
+      { route: `/chat/${conversationId}` },
+    );
+
+    await act(async () => {
+      await rendered.router.navigate(`/chat/${conversationId}`, {
+        state: {
+          generationDraft: {
+            mode: "remix",
+            prompt: "Glassy percussion with a tighter low end",
+            existingReference: reference,
+          },
+        },
+      });
+    });
+    await chooseMode(user, "Describe audio");
+    await user.click(
+      screen.getByRole("button", { name: "Generate from audio" }),
+    );
+
+    await waitFor(() => expect(apiClient.createGeneration).toHaveBeenCalledOnce());
+    expect(apiClient.uploadReference).not.toHaveBeenCalled();
+    expect(apiClient.createGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId,
+        prompt: "Glassy percussion with a tighter low end",
+        mode: "remix",
+        referenceId: reference.id,
+      }),
+    );
+  });
+
+  it("clears attached audio when switching back to Create", async () => {
+    const user = userEvent.setup();
+    renderApp(<GenerationComposer conversationId={conversationId} />);
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Track description" }),
+      "Warm tape soul with brushed drums",
+    );
+    await user.upload(
+      screen.getByLabelText("Add sample"),
+      new File(["RIFF audio"], "warm-groove.wav", { type: "audio/wav" }),
+    );
+    await chooseMode(user, "Create");
+
+    expect(screen.queryByText("warm-groove.wav")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Generate from audio" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Generate" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Add sample/ }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    await waitFor(() => expect(apiClient.createGeneration).toHaveBeenCalledOnce());
+    expect(apiClient.uploadReference).not.toHaveBeenCalled();
+    expect(apiClient.createGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "create" }),
+    );
+    expect(apiClient.createGeneration).toHaveBeenCalledWith(
+      expect.not.objectContaining({ referenceId: expect.any(String) }),
+    );
+  });
+
+  it("clears a completed upload status when switching back to Create", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, "createAnalysis").mockImplementation(
+      () => new Promise(() => {}),
+    );
+    renderApp(<GenerationComposer conversationId={conversationId} />);
+
+    await user.upload(
+      screen.getByLabelText("Add sample"),
+      new File(["RIFF audio"], "warm-groove.wav", { type: "audio/wav" }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "I have permission to analyze or generate from this audio.",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Describe audio" }));
+
+    expect(await screen.findByText("Reference ready")).toBeVisible();
+    await chooseMode(user, "Create");
+
+    expect(screen.queryByText("warm-groove.wav")).toBeNull();
+    expect(screen.queryByText("Reference ready")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /Add sample/ }),
     ).toBeVisible();
   });
 
@@ -307,10 +530,12 @@ describe("generation composer", () => {
     );
     await user.click(
       screen.getByRole("checkbox", {
-        name: "I have permission to use this audio.",
+        name: "I have permission to analyze or generate from this audio.",
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await user.click(
+      screen.getByRole("button", { name: "Generate from audio" }),
+    );
 
     expect(apiClient.createConversation).toHaveBeenCalledWith({
       title: "Warm tape soul with brushed drums",
@@ -341,7 +566,9 @@ describe("generation composer", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(apiClient.cancelGeneration).toHaveBeenCalledWith(jobId);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Generate" })).toBeVisible(),
+      expect(
+        screen.getByRole("button", { name: "Generate from audio" }),
+      ).toBeVisible(),
     );
   });
 

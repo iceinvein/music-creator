@@ -48,6 +48,7 @@ export type LyricsMode = "none" | "written" | "automatic";
 export interface GenerationDraft {
   prompt: string;
   mode: ComposerMode;
+  referenceMode: Exclude<GenerationMode, "create">;
   composition: CompositionType;
   durationPreset: DurationPreset;
   durationSeconds: number;
@@ -69,6 +70,7 @@ export interface GenerationDraft {
 export interface GenerationDraftPrefill {
   prompt?: string;
   mode?: ComposerMode;
+  referenceMode?: Exclude<GenerationMode, "create">;
   composition?: CompositionType;
   durationPreset?: DurationPreset;
   durationSeconds?: number;
@@ -107,6 +109,8 @@ export type GenerationValidationErrors = Partial<
   Record<ValidationField, string>
 >;
 
+type ComposerSubmissionAction = "describe" | "generate";
+
 type DraftAction =
   | { type: "prompt"; value: string }
   | { type: "mode"; value: ComposerMode }
@@ -135,6 +139,7 @@ const durationLabels = {
 const initialDraft: GenerationDraft = {
   prompt: "",
   mode: "create",
+  referenceMode: "inspired",
   composition: "instrumental",
   durationPreset: "30",
   durationSeconds: 30,
@@ -181,6 +186,9 @@ function draftFromNavigation(state: unknown): GenerationDraftPrefill | undefined
     mode === "describe"
       ? { mode }
       : {}),
+    ...(mode === "inspired" || mode === "remix"
+      ? { referenceMode: mode }
+      : {}),
     ...(composition === "instrumental" || composition === "song"
       ? { composition }
       : {}),
@@ -214,8 +222,30 @@ function draftReducer(
   switch (action.type) {
     case "prompt":
       return { ...state, prompt: action.value };
-    case "mode":
-      return { ...state, mode: action.value };
+    case "mode": {
+      if (
+        action.value === "create" &&
+        (state.sample || state.existingReference)
+      ) {
+        const {
+          sample: _sample,
+          existingReference: _reference,
+          ...draftWithoutAttachment
+        } = state;
+        return {
+          ...draftWithoutAttachment,
+          mode: "create",
+          permissionConfirmed: false,
+        };
+      }
+      return {
+        ...state,
+        mode: action.value,
+        ...(action.value === "inspired" || action.value === "remix"
+          ? { referenceMode: action.value }
+          : {}),
+      };
+    }
     case "composition":
       return { ...state, composition: action.value };
     case "duration":
@@ -425,7 +455,9 @@ export function GenerationComposer({
   });
   const [errors, setErrors] = useState<GenerationValidationErrors>({});
   const [panelOpen, setPanelOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<
+    ComposerSubmissionAction | undefined
+  >(undefined);
   const [cancelling, setCancelling] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | undefined>(
     jobFromNavigation,
@@ -440,6 +472,9 @@ export function GenerationComposer({
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const submitting = submittingAction !== undefined;
+  const showAttachedFileActions =
+    draft.sample !== undefined || draft.existingReference !== undefined;
 
   useEffect(() => {
     if (!activeJobId || !terminalJobIds?.has(activeJobId)) return;
@@ -471,18 +506,37 @@ export function GenerationComposer({
   const change = (action: DraftAction) => {
     dispatch(action);
     setErrors({});
-    if (action.type === "sample") setUploadState("idle");
+    if (
+      action.type === "sample" ||
+      (action.type === "mode" && action.value === "create")
+    ) {
+      setUploadState("idle");
+    }
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const nextErrors = validateDraft(draft);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const action: ComposerSubmissionAction =
+      submitter instanceof HTMLElement &&
+      submitter.dataset.composerAction === "describe"
+        ? "describe"
+        : "generate";
+    const submissionDraft: GenerationDraft =
+      action === "describe"
+        ? draft.mode === "describe"
+          ? draft
+          : { ...draft, mode: "describe", prompt: "" }
+        : draft.mode === "describe"
+          ? { ...draft, mode: draft.referenceMode }
+          : draft;
+    const nextErrors = validateDraft(submissionDraft);
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
     }
 
-    setSubmitting(true);
+    setSubmittingAction(action);
     setErrors({});
     try {
       let targetConversationId =
@@ -490,9 +544,9 @@ export function GenerationComposer({
       if (!targetConversationId) {
         const conversation = await apiClient.createConversation({
           title: conversationTitle(
-            draft.prompt ||
-              draft.sample?.name ||
-              draft.existingReference?.originalName ||
+            submissionDraft.prompt ||
+              submissionDraft.sample?.name ||
+              submissionDraft.existingReference?.originalName ||
               "Describe a track",
           ),
         });
@@ -503,27 +557,31 @@ export function GenerationComposer({
         });
       }
 
-      let referenceId = draft.existingReference?.id;
-      if (draft.mode !== "create" && draft.sample) {
+      let referenceId = submissionDraft.existingReference?.id;
+      if (submissionDraft.mode !== "create" && submissionDraft.sample) {
         setUploadState("uploading");
-        const reference = await apiClient.uploadReference(draft.sample);
+        const reference = await apiClient.uploadReference(submissionDraft.sample);
         referenceId = reference.id;
         setUploadState("uploaded");
       }
 
       const created =
-        draft.mode === "describe"
+        submissionDraft.mode === "describe"
           ? await apiClient.createAnalysis({
               conversationId: targetConversationId,
               referenceId: referenceId!,
-              ...(draft.prompt.trim()
-                ? { question: draft.prompt.trim() }
+              ...(submissionDraft.prompt.trim()
+                ? { question: submissionDraft.prompt.trim() }
                 : {}),
               engineId: "ace-step",
-              modelId: draft.modelId,
+              modelId: submissionDraft.modelId,
             })
           : await apiClient.createGeneration(
-              generationRequest(draft, targetConversationId, referenceId),
+              generationRequest(
+                submissionDraft,
+                targetConversationId,
+                referenceId,
+              ),
             );
       setActiveJobId(created.job.id);
       setActiveJobKind(created.job.kind);
@@ -545,12 +603,12 @@ export function GenerationComposer({
         submit:
           error instanceof ApiError
             ? error.message
-            : draft.mode === "describe"
+            : submissionDraft.mode === "describe"
               ? "The audio analysis could not be started."
               : "The generation could not be started.",
       });
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(undefined);
     }
   };
 
@@ -696,7 +754,9 @@ export function GenerationComposer({
           </div>
         ) : null}
 
-        <div className="composer__actions">
+        <div
+          className={`composer__actions${showAttachedFileActions ? " composer__actions--dual" : ""}`}
+        >
           <div className="composer__chips">
             <ModeSelector
               value={draft.mode}
@@ -785,26 +845,56 @@ export function GenerationComposer({
               {cancelling ? "Cancelling" : "Cancel"}
             </Button>
           ) : (
-            <Button
-              type="submit"
-              size="sm"
-              className="composer-submit"
-              disabled={submitting}
-              aria-label={draft.mode === "describe" ? "Describe track" : "Generate"}
+            <div
+              className={`composer-submit-group${showAttachedFileActions ? " composer-submit-group--dual" : ""}`}
             >
-              {draft.mode === "describe" ? (
-                <ScanSearch aria-hidden="true" />
-              ) : (
-                <ArrowUp aria-hidden="true" />
-              )}
-              {submitting
-                ? draft.mode === "describe"
+              {showAttachedFileActions ? (
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  className="composer-submit composer-submit--secondary"
+                  data-composer-action="generate"
+                  disabled={submitting}
+                  aria-label="Generate from audio"
+                >
+                  <ArrowUp aria-hidden="true" />
+                  {submittingAction === "generate"
+                    ? "Starting"
+                    : "Generate from audio"}
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                size="sm"
+                className="composer-submit"
+                data-composer-action={
+                  showAttachedFileActions || draft.mode === "describe"
+                    ? "describe"
+                    : "generate"
+                }
+                disabled={submitting}
+                aria-label={
+                  showAttachedFileActions || draft.mode === "describe"
+                    ? "Describe audio"
+                    : "Generate"
+                }
+              >
+                {showAttachedFileActions || draft.mode === "describe" ? (
+                  <ScanSearch aria-hidden="true" />
+                ) : (
+                  <ArrowUp aria-hidden="true" />
+                )}
+                {submittingAction === "describe"
                   ? "Listening"
-                  : "Starting"
-                : draft.mode === "describe"
-                  ? "Describe"
-                  : "Generate"}
-            </Button>
+                  : submittingAction === "generate" &&
+                      !showAttachedFileActions
+                    ? "Starting"
+                    : showAttachedFileActions || draft.mode === "describe"
+                      ? "Describe audio"
+                      : "Generate"}
+              </Button>
+            </div>
           )}
         </div>
 

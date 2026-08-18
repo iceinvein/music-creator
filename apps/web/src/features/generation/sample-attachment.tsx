@@ -1,6 +1,6 @@
 import type { Reference } from "@music-creator/domain";
 import { FileAudio, Paperclip, Trash2, UploadCloud } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { ComposerMode } from "./mode-selector";
 
 export type SampleUploadState = "idle" | "uploading" | "uploaded";
@@ -41,6 +41,10 @@ export function SampleAttachment({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!file && input.current) input.current.value = "";
+  }, [file]);
 
   const receiveFiles = (files: FileList | null) => {
     const next = files?.[0];
@@ -129,8 +133,8 @@ export function SampleAttachment({
             onChange={(event) => onPermissionChange(event.currentTarget.checked)}
           />
           <span>
-            {mode === "describe"
-              ? "I have permission to analyze this audio."
+            {file
+              ? "I have permission to analyze or generate from this audio."
               : "I have permission to use this audio."}
           </span>
         </label>
