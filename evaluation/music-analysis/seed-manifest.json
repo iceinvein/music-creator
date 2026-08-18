@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 1,
+  "name": "Song Describer 12-track seed",
+  "excerpt": {
+    "strategy": "middle",
+    "durationSeconds": 60
+  },
+  "source": {
+    "name": "Song Describer Dataset",
+    "recordUrl": "https://zenodo.org/records/10072001",
+    "datasetLicense": "CC BY-SA 4.0",
+    "metadataFiles": [
+      {
+        "name": "song_describer.csv",
+        "md5": "e90e9459c22bfbe69f5462dc1434d573"
+      },
+      {
+        "name": "song_describer_14_04_23.mtg-jamendo.tsv",
+        "md5": "3532f2df8b4c21a7ea85d9121eae244a"
+      },
+      {
+        "name": "audio_metadata.tsv",
+        "md5": "fa5d126659b08680719d189387d61e39"
+      },
+      {
+        "name": "audio_licenses.txt",
+        "md5": "cda13a080c03e14b8319430e1486ae6e"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "id": "354778",
+      "title": "Skydiving (feat. Jasmine Kara)",
+      "artist": "Jonay",
+      "durationSeconds": 247.4,
+      "trackUrl": "https://www.jamendo.com/track/354778",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/354778/mp32/",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "vocalPresence": "vocal",
+      "tags": {
+        "genre": ["club", "electronic", "rnb"],
+        "instrument": [],
+        "moodTheme": ["freedom"]
+      },
+      "captions": [
+        "A catchy electropop track featuring a male vocalist with a unique, drawling delivery style and occasional autotune that adds a cool, quirky edge to the energetic, synthesized soundscape, while the catchy pop chorus is sung by a female vocalist.",
+        "Fast beat, hip hop, upbeat that has a positive vibe.",
+        "Melodic rap song with dark synthwave backing track, featuring some vaguely arabesque motifs and 90s style female sung vocals",
+        "a danceable electronic track in the genre of dance",
+        "Electronic pop song from 2010 with rapping-ish male vocals in verse and melodic female vocals in chorus."
+      ]
+    },
+    {
+      "id": "1194315",
+      "title": "Human Light",
+      "artist": "The Dada Weatherman",
+      "durationSeconds": 234.5,
+      "trackUrl": "https://www.jamendo.com/track/1194315",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/1194315/mp32/",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "vocalPresence": "vocal",
+      "tags": {
+        "genre": ["blues", "folk", "rock"],
+        "instrument": ["bass", "choirs", "guitar"],
+        "moodTheme": []
+      },
+      "captions": [
+        "Groovy rhythm with the guitar especially when the bass kicks in, un-noticeable absence of loud snare and kick, poppy and catchy",
+        "Mixture of styles, including African, Brit Pop, Country Pop, and commercial cleaning products.",
+        "This track starts with some beatbox and long vocal notes on top of it, later joined with some guitar, bass and some lyrics to form a danceable pop song.",
+        "Upbeat optimistic music using guitar and backing vocals that one can clap and dance to"
+      ]
+    },
+    {
+      "id": "1402647",
+      "title": "Aquarium, Le Carnaval des Animaux (Camille Saint-Saëns)",
+      "artist": "Esther Garcia",
+      "durationSeconds": 144.7,
+      "trackUrl": "https://www.jamendo.com/track/1402647",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/1402647/mp32/",
+      "license": "CC BY-NC-ND 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+      "vocalPresence": "instrumental",
+      "tags": {
+        "genre": ["classical", "orchestral"],
+        "instrument": [],
+        "moodTheme": ["dreamy", "fantasy", "inspiring", "mysterious"]
+      },
+      "captions": [
+        "This song makes you feel like entering to a haunted mansion or magical village.",
+        "Instrumental music that could probably be used as a soundtrack of a fantasy movie thanks to the scales played up and down the piano and the strings on the background",
+        "A mysterious and magical song made of bells and strings"
+      ]
+    },
+    {
+      "id": "457119",
+      "title": "Miss she Spends",
+      "artist": "Dazie Mae",
+      "durationSeconds": 204,
+      "trackUrl": "https://www.jamendo.com/track/457119",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/457119/mp32/",
+      "license": "CC BY-NC-ND 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+      "vocalPresence": "vocal",
+      "tags": {
+        "genre": ["cabaret", "jazz", "pop", "swing"],
+        "instrument": [],
+        "moodTheme": []
+      },
+      "captions": [
+        "A piano vocal track for a cosy night in a jazz bar.",
+        "Happy swinging cabaret jazz track with female vocals, piano, brass and bass.",
+        "This is a swing song with piano, trumpets, bass and guitar with a very calm piano/voice intro, followed by a dynamic part with all instruments that makes you want to dance and some solos."
+      ]
+    },
+    {
+      "id": "172031",
+      "title": "For Your Love (feat. Rashani)",
+      "artist": "Jonay",
+      "durationSeconds": 237.9,
+      "trackUrl": "https://www.jamendo.com/track/172031",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/172031/mp32/",
+      "license": "CC BY 2.5 SE",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.5/se/",
+      "vocalPresence": "vocal",
+      "tags": {
+        "genre": ["hiphop", "rap"],
+        "instrument": [],
+        "moodTheme": ["love", "summer"]
+      },
+      "captions": [
+        "Hip hop track with a subtle reggaeton feel, with a male rapper and a female soul choir in the background.",
+        "this modern style rap song features a catchy beat and backing female vocals",
+        "Hip-hop song with a tremendous flow mixed with some rastafarian sections.",
+        "A well produced fun rap song that features some arabesque elements.",
+        "dreamy music from the 90s along with slow rap in english"
+      ]
+    },
+    {
+      "id": "243734",
+      "title": "WorldWide Sight",
+      "artist": "The Dada Weatherman",
+      "durationSeconds": 205.5,
+      "trackUrl": "https://www.jamendo.com/track/243734",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/243734/mp32/",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "vocalPresence": "vocal",
+      "tags": {
+        "genre": ["folk", "pop", "popfolk", "singersongwriter"],
+        "instrument": ["acousticguitar", "cello", "piano", "violin"],
+        "moodTheme": ["dreamy", "entertainment"]
+      },
+      "captions": [
+        "Gentle folk song with male vocals and arpeggiated acoustic guitar.",
+        "soothing acoustic guitar song that talks feels nostalgic with fingerpicking of the guitar",
+        "Haunting song with a guitar playing fingerstyle and a voice echoing in the background with electronic reversed sounds and strings."
+      ]
+    },
+    {
+      "id": "461012",
+      "title": "Way Of Warrior",
+      "artist": "Oleg Serkov",
+      "durationSeconds": 281.5,
+      "trackUrl": "https://www.jamendo.com/track/461012",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/461012/mp32/",
+      "license": "CC BY-NC-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
+      "vocalPresence": "instrumental",
+      "tags": {
+        "genre": ["heavymetal", "instrumentalrock", "metal", "rock"],
+        "instrument": ["electricguitar", "guitar"],
+        "moodTheme": ["powerful"]
+      },
+      "captions": [
+        "This electronic track combines synths with guitar, builds up slowly and then bangs it with a electric guitar solo.",
+        "Intro with a spy movie vibe that gives way to an instrumental rock track with a melodic electric guitar solo.",
+        "starts with guitar ostinato over a descending cyclic minor harmonic progression, inducing some melancholic tension, after which the B section consists of a lyrical heavy rock / metal guitar solo"
+      ]
+    },
+    {
+      "id": "415600",
+      "title": "Ska One",
+      "artist": "HiGhMaS",
+      "durationSeconds": 291.9,
+      "trackUrl": "https://www.jamendo.com/track/415600",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/415600/mp32/",
+      "license": "CC BY-NC-ND 2.0 FR",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/2.0/fr/",
+      "vocalPresence": "instrumental",
+      "tags": {
+        "genre": ["chilloutlounge", "dub", "electroambient", "reggae", "ska"],
+        "instrument": [],
+        "moodTheme": []
+      },
+      "captions": [
+        "A meditative track with some reggae influences, composed by a very repetitive drums/guitar pattern and some dreamy notes made by asian instruments",
+        "This song has rhythmical beat and makes me feel mysterious",
+        "A track that reminds of the golden era of latin rock."
+      ]
+    },
+    {
+      "id": "1053845",
+      "title": "Dark Clouds",
+      "artist": "-Maze-",
+      "durationSeconds": 449.1,
+      "trackUrl": "https://www.jamendo.com/track/1053845",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/1053845/mp32/",
+      "license": "CC BY-NC-SA 2.0 UK",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/2.0/uk/",
+      "vocalPresence": "instrumental",
+      "tags": {
+        "genre": ["ambient", "electronic"],
+        "instrument": ["cello", "conga", "synthesizer", "tubularbell"],
+        "moodTheme": ["emotional"]
+      },
+      "captions": [
+        "Inspiring Synth Arpeggio with Soft Percussion, Technological Background Music",
+        "a soothing electronic piece with shimmering sounds, tribal percussion and, repetitive synth motif and several layers of pads"
+      ]
+    },
+    {
+      "id": "83867",
+      "title": "Andorinha",
+      "artist": "Kalliopi",
+      "durationSeconds": 161.7,
+      "trackUrl": "https://www.jamendo.com/track/83867",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/83867/mp32/",
+      "license": "CC BY-NC-SA 2.0 AT",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/2.0/at/",
+      "vocalPresence": "vocal",
+      "tags": {
+        "genre": ["flamenco", "latin", "pop", "popfolk"],
+        "instrument": [],
+        "moodTheme": []
+      },
+      "captions": [
+        "Energetic guitar and cajon duo accompanied by a portuguese singing woman.",
+        "Joyful Brazilian samba with a flamenco guitar and a soft female voice."
+      ]
+    },
+    {
+      "id": "1078392",
+      "title": "Circle of Sea",
+      "artist": "The Dada Weatherman",
+      "durationSeconds": 210.2,
+      "trackUrl": "https://www.jamendo.com/track/1078392",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/1078392/mp32/",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "vocalPresence": "vocal",
+      "tags": {
+        "genre": ["blues", "electronic", "funk", "pop", "poprock", "rock"],
+        "instrument": ["acousticguitar", "bass", "drum", "electricguitar", "electricpiano", "hammond", "piano", "rhodes", "tambourine"],
+        "moodTheme": []
+      },
+      "captions": [
+        "A melodic acoustic pop/rock track with a male lead singer, guitar, drums and background vocals.",
+        "An acoustic guitar is paired with an echoey drumkit and whiny lyrics about nature (e.g., oceans, horizons) in what is a pretty average sync track",
+        "Pop rock song with a hopeful feel and a chorus that audience can sing along to"
+      ]
+    },
+    {
+      "id": "1119403",
+      "title": "forward 2",
+      "artist": "OST",
+      "durationSeconds": 90,
+      "trackUrl": "https://www.jamendo.com/track/1119403",
+      "downloadUrl": "https://mp3d.jamendo.com/download/track/1119403/mp32/",
+      "license": "CC BY-NC-ND 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+      "vocalPresence": "instrumental",
+      "tags": {
+        "genre": ["classical", "orchestral"],
+        "instrument": ["cello", "computer", "string"],
+        "moodTheme": ["ballad", "film"]
+      },
+      "captions": [
+        "A strings orchestra and piano combine in this waltz to give a fantasy feeling.",
+        "It is an orchestral piece with a hopeful mood and expectations ahead of an adventure."
+      ]
+    }
+  ]
+}
