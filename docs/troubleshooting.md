@@ -71,6 +71,26 @@ ffprobe -v error -show_streams -show_format /path/to/sample.wav
 
 Re-export a corrupt or unusual file as PCM WAV, then upload the new copy.
 
+## Audio description fails
+
+Symptoms: `ANALYSIS_MODEL_DOWNLOAD_FAILED`,
+`ANALYSIS_MODEL_CHECKSUM_FAILED`, `ANALYSIS_WORKER_UNAVAILABLE`, or
+`ANALYSIS_WORKER_FAILED`.
+
+Audio description is independent from ACE-Step, so the Models page does not
+need to show ACE-Step as running. Confirm `uv` and Python 3.12 are available,
+then retry while online so the pinned semantic model assets can be installed:
+
+```bash
+uv --version
+uv python find 3.12
+```
+
+Structured completion and failure events are written to `data/logs/app.log`
+as `analysis.semantic.completed` and `analysis.semantic.failed`. The semantic
+Python worker is created for one description and exits when that job completes
+or is cancelled. It should not remain as a resident model process.
+
 ## FFmpeg missing or failing
 
 Symptoms: a prerequisite is missing, `MEDIA_COMMAND_FAILED`, generation reaches encoding but never enters the catalogue, or reference normalisation fails.

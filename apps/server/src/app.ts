@@ -9,7 +9,10 @@ import { createAnalysisRoutes } from "./features/analyses/routes";
 import { AnalysisService } from "./features/analyses/service";
 import { createConversationRoutes } from "./features/conversations/routes";
 import { AceStepEngine } from "./engine/ace-step-client";
-import type { MusicEngine } from "./engine/music-engine";
+import type {
+  AudioAnalysisEngine,
+  MusicEngine,
+} from "./engine/music-engine";
 import { createGenerationEventRoutes } from "./features/generations/event-stream";
 import { createGenerationRoutes } from "./features/generations/routes";
 import { GenerationService } from "./features/generations/service";
@@ -36,6 +39,7 @@ export interface AppDependencies {
   media?: MediaTools;
   modelRuntime?: ModelRuntime;
   engine?: MusicEngine;
+  analysisEngine?: AudioAnalysisEngine;
   eventNotifier?: EventNotifier;
   eventHeartbeatMs?: number;
   logger?: DiagnosticLogger;
@@ -62,7 +66,7 @@ export function createApp(dependencies: AppDependencies) {
   });
   const analysisService = new AnalysisService({
     database: dependencies.database,
-    engine,
+    engine: dependencies.analysisEngine ?? engine,
     notifier: eventNotifier,
   });
   const storageService = new StorageService({

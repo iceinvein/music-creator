@@ -58,6 +58,31 @@ const errors: Record<string, ErrorDefinition> = {
     message: "The local model could not describe this audio.",
     action: "Retry the analysis. If it fails again, copy the diagnostic details.",
   },
+  ANALYSIS_MODEL_DOWNLOAD_FAILED: {
+    status: 503,
+    message: "The local music-analysis models could not be downloaded.",
+    action: "Check the network connection, then retry the description.",
+  },
+  ANALYSIS_MODEL_CHECKSUM_FAILED: {
+    status: 500,
+    message: "A local music-analysis model failed verification.",
+    action: "Retry the description to download a clean model copy.",
+  },
+  ANALYSIS_WORKER_UNAVAILABLE: {
+    status: 503,
+    message: "The local music-analysis worker is unavailable.",
+    action: "Install uv, then retry the description.",
+  },
+  ANALYSIS_WORKER_FAILED: {
+    status: 500,
+    message: "The local music-analysis worker failed.",
+    action: "Retry the description. If it fails again, copy the diagnostic details.",
+  },
+  ANALYSIS_RESPONSE_INVALID: {
+    status: 500,
+    message: "The local music-analysis worker returned an invalid result.",
+    action: "Retry the description. If it fails again, copy the diagnostic details.",
+  },
   JOB_NOT_CANCELLABLE: { status: 409 },
   JOB_NOT_RETRYABLE: { status: 409 },
   RETRY_DURATION_UNSAFE: {

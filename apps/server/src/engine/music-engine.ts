@@ -83,7 +83,19 @@ export type EngineAudioAnalysisStatus =
       message: string;
     };
 
-export interface MusicEngine {
+export interface AudioAnalysisEngine {
+  analyse(
+    request: EngineAudioAnalysisRequest,
+    signal?: AbortSignal,
+  ): Promise<{ engineJobId: string }>;
+  analysisStatus(
+    engineJobId: string,
+    signal?: AbortSignal,
+  ): Promise<EngineAudioAnalysisStatus>;
+  cancel(engineJobId: string): Promise<"cancelled" | "unsupported">;
+}
+
+export interface MusicEngine extends AudioAnalysisEngine {
   capabilities(signal?: AbortSignal): Promise<EngineCapabilities>;
   health(signal?: AbortSignal): Promise<EngineHealth>;
   plan(
@@ -96,13 +108,4 @@ export interface MusicEngine {
     signal?: AbortSignal,
   ): Promise<{ engineJobId: string }>;
   status(engineJobId: string, signal?: AbortSignal): Promise<EngineJobStatus>;
-  analyse(
-    request: EngineAudioAnalysisRequest,
-    signal?: AbortSignal,
-  ): Promise<{ engineJobId: string }>;
-  analysisStatus(
-    engineJobId: string,
-    signal?: AbortSignal,
-  ): Promise<EngineAudioAnalysisStatus>;
-  cancel(engineJobId: string): Promise<"cancelled" | "unsupported">;
 }

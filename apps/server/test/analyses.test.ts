@@ -13,6 +13,7 @@ import {
 } from "@music-creator/database";
 import { createApp } from "../src/app";
 import { FakeMusicEngine } from "../src/engine/fake-engine";
+import type { AudioAnalysisEngine } from "../src/engine/music-engine";
 import { AnalysisService } from "../src/features/analyses/service";
 import { JobRunner } from "../src/features/generations/job-runner";
 import type { MediaTools } from "../src/features/media/ffmpeg";
@@ -202,5 +203,96 @@ describe("audio analysis", () => {
 
     expect(excerpts).toEqual([{ startSeconds: 32.5, durationSeconds: 60 }]);
     expect(service.get(created.job.id).analysis?.durationSeconds).toBe(125);
+  });
+
+  it("keeps a long-file excerpt until the analysis worker completes", async () => {
+    const context = await testContext(125);
+    const service = new AnalysisService({
+      database: context.database,
+      engine: context.engine,
+      notifier: context.notifier,
+    });
+    service.enqueue({
+      conversationId: context.conversation.id,
+      referenceId: context.reference.id,
+    });
+    let submittedPath = "";
+    let existedWhileAnalysing = false;
+    const analysisEngine: AudioAnalysisEngine = {
+      async analyse({ sourcePath }) {
+        submittedPath = sourcePath;
+        return { engineJobId: "semantic-job" };
+      },
+      async analysisStatus() {
+        existedWhileAnalysing = await Bun.file(submittedPath).exists();
+        return {
+          state: "completed",
+          result: {
+            caption: "A dark industrial metal track.",
+            genres: ["industrial metal"],
+            durationSeconds: 60,
+            bpm: 107,
+            key: "E minor",
+          },
+        };
+      },
+      async cancel() {
+        return "cancelled";
+      },
+    };
+    const runner = new JobRunner({
+      database: context.database,
+      engine: context.engine,
+      analysisEngine,
+      notifier: context.notifier,
+      paths: context.paths,
+      media: fakeMedia([]),
+      pollIntervalMs: 0,
+    });
+
+    await runner.runNext();
+
+    expect(existedWhileAnalysing).toBe(true);
+    expect(await Bun.file(submittedPath).exists()).toBe(false);
+  });
+
+  it("does not start the generation engine for audio description", async () => {
+    const context = await testContext();
+    context.engine.health = async () => ({ status: "unavailable" });
+    const service = new AnalysisService({
+      database: context.database,
+      engine: context.engine,
+      notifier: context.notifier,
+    });
+    service.enqueue({
+      conversationId: context.conversation.id,
+      referenceId: context.reference.id,
+    });
+    let generationEngineStarts = 0;
+    let generationEngineActivities = 0;
+    const runner = new JobRunner({
+      database: context.database,
+      engine: context.engine,
+      analysisEngine: context.engine,
+      notifier: context.notifier,
+      paths: context.paths,
+      media: fakeMedia([]),
+      pollIntervalMs: 0,
+      ensureEngineReady: async () => {
+        generationEngineStarts += 1;
+        return { status: "ready" };
+      },
+      engineActivity: async (operation) => {
+        generationEngineActivities += 1;
+        return operation();
+      },
+    });
+
+    await expect(runner.runNext()).resolves.toBe(true);
+    expect(generationEngineStarts).toBe(0);
+    expect(generationEngineActivities).toBe(0);
+    expect(new AnalysisRepository(context.database).countByStatus("completed")).toBe(
+      1,
+    );
   });
 });

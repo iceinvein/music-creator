@@ -6,19 +6,19 @@ import {
   type EnqueuedAnalysis,
 } from "@music-creator/database";
 import { DomainError, type AudioAnalysisRequest } from "@music-creator/domain";
-import type { MusicEngine } from "../../engine/music-engine";
+import type { AudioAnalysisEngine } from "../../engine/music-engine";
 import type { EventNotifier } from "../../runtime/event-notifier";
 
 export interface AnalysisServiceOptions {
   database: AppDatabase;
-  engine: MusicEngine;
+  engine: AudioAnalysisEngine;
   notifier: EventNotifier;
 }
 
 export class AnalysisService {
   private readonly conversations: ConversationRepository;
   private readonly analyses: AnalysisRepository;
-  private readonly engine: MusicEngine;
+  private readonly engine: AudioAnalysisEngine;
   private readonly notifier: EventNotifier;
 
   constructor(options: AnalysisServiceOptions) {

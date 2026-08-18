@@ -70,6 +70,17 @@ Open the web interface, go to **Models**, and choose **Install model**. The inst
 
 Choose **Start model** after installation. The first start can download model weights and take considerably longer than later starts.
 
+Audio description uses a separate, short-lived semantic worker. The first
+**Describe** request downloads checksum-pinned MAEST 519 and Discogs-EffNet
+assets into `data/runtime/semantic-analysis-v1/`. It does not start ACE-Step.
+The worker exits after each description so its memory is returned to macOS.
+MAEST and Discogs-EffNet provide style, instrument, and mood tags; Essentia
+provides tempo, key, and duration measurements.
+
+Essentia is AGPL-3.0-or-later unless separately licensed. The published model
+assets are CC BY-NC-SA 4.0 unless separately licensed. Obtain appropriate
+commercial licenses before distributing or commercially operating this path.
+
 ## Verify MPS
 
 After the managed runtime is installed, verify PyTorch directly:
@@ -102,7 +113,7 @@ Important locations inside the data root:
 | Path | Contents |
 | --- | --- |
 | `music-creator.sqlite` | Conversations, generation requests, jobs, catalogue metadata, and installation provenance |
-| `runtime/` | ACE-Step checkout, Python environment, dependencies, and downloaded weights |
+| `runtime/` | ACE-Step plus downloaded semantic-analysis models and dependencies |
 | `references/originals/` | Deduplicated original reference uploads |
 | `references/normalised/` | Normalised reference WAV files |
 | `tracks/<track-id>/master.wav` | Catalogue masters |

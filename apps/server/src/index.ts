@@ -18,6 +18,7 @@ import { ACE_STEP_MANIFEST } from "./features/models/manifest";
 import type { ModelRuntime } from "./features/models/routes";
 import { EventNotifier } from "./runtime/event-notifier";
 import { shouldDisableRequestTimeout } from "./runtime/request-timeout";
+import { SemanticAudioAnalyzer } from "./features/analyses/semantic-analyzer";
 
 const config = loadServerConfig(Bun.env);
 mkdirSync(config.dataDirectory, { recursive: true });
@@ -41,6 +42,14 @@ const engine: MusicEngine =
     baseUrl: `http://${ACE_STEP_MANIFEST.host}:${ACE_STEP_MANIFEST.port}`,
     outputDirectory: paths.engineOutputDirectory(ACE_STEP_MANIFEST.engineId),
   });
+const semanticAnalyzer = fakeEngine
+  ? undefined
+  : new SemanticAudioAnalyzer({
+      paths,
+      uvCommand: config.uvCommand,
+      logger,
+    });
+const analysisEngine = semanticAnalyzer ?? engine;
 const eventNotifier = new EventNotifier();
 const localModelRuntime =
   config.engine === "fake"
@@ -72,6 +81,7 @@ const app = createApp({
   media,
   modelRuntime,
   engine,
+  analysisEngine,
   eventNotifier,
   logger,
   ...(fakeEngine && Bun.env.MUSIC_CREATOR_E2E_CONTROLS === "1"
@@ -88,6 +98,7 @@ const app = createApp({
 const jobRunner = new JobRunner({
   database,
   engine,
+  analysisEngine,
   notifier: eventNotifier,
   paths,
   media,
@@ -182,6 +193,7 @@ async function shutdown() {
     .catch(() => undefined);
   server.stop(false);
   await jobRunner.stop();
+  await semanticAnalyzer?.shutdown();
   await modelRuntime.shutdown?.();
   await logger
     .write({ level: "info", event: "server.stopped" })

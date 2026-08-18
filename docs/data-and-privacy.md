@@ -10,6 +10,7 @@ The managed data root contains:
 - Original reference uploads and normalised reference WAV files.
 - Generated WAV masters and MP3 playback copies.
 - The ACE-Step source checkout, Python environment, dependencies, and downloaded model weights.
+- Checksum-pinned MAEST 519 and Discogs-EffNet assets used for local audio description.
 - Redacted application diagnostics and raw ACE-Step process logs.
 - Installation provenance, progress, health-check time, byte count, and benchmark results.
 
@@ -23,6 +24,9 @@ The application needs network access during setup, not during normal local gener
 2. It verifies pinned commit `dce621408bee8c31b4fcf4811682eb9359e1bc94` before dependency installation.
 3. `uv sync` resolves and downloads the pinned Python environment from the package sources declared by ACE-Step.
 4. The first model start can contact the model host used by ACE-Step, typically Hugging Face, to download missing model weights.
+5. The first audio description downloads pinned semantic model assets from the
+   Essentia model host. Uploaded audio remains local and is analysed by a
+   short-lived local worker.
 
 After dependencies and weights are present, generation requests, samples, plans, outputs, and playback remain on the Mac. No telemetry or cloud inference integration is configured by this repository.
 

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "dev:e2e": "bun src/scripts/e2e-supervisor.ts",
-    "build": "bun build src/index.ts --target=bun --outdir=dist && bun ../../scripts/copy-migrations.ts",
+    "build": "bun build src/index.ts --target=bun --outdir=dist && bun ../../scripts/copy-migrations.ts && bun ../../scripts/copy-analysis-worker.ts",
     "test": "bun test",
     "typecheck": "tsc -p tsconfig.json"
   },

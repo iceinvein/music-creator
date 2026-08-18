@@ -18,6 +18,7 @@ import type {
   EngineAudioAnalysisStatus,
   EngineHealth,
   EngineJobStatus,
+  AudioAnalysisEngine,
   MusicEngine,
 } from "../../engine/music-engine";
 import type { EventNotifier } from "../../runtime/event-notifier";
@@ -42,6 +43,7 @@ export type EngineActivity = <T>(operation: () => Promise<T>) => Promise<T>;
 export interface JobRunnerOptions {
   database: AppDatabase;
   engine: MusicEngine;
+  analysisEngine?: AudioAnalysisEngine;
   notifier: EventNotifier;
   paths: ManagedPaths;
   media?: MediaTools;
@@ -61,6 +63,7 @@ export class JobRunner {
   private readonly analyses: AnalysisRepository;
   private readonly references: ReferenceRepository;
   private readonly engine: MusicEngine;
+  private readonly analysisEngine: AudioAnalysisEngine;
   private readonly notifier: EventNotifier;
   private readonly paths: ManagedPaths;
   private readonly media: MediaTools;
@@ -85,6 +88,7 @@ export class JobRunner {
     this.analyses = new AnalysisRepository(options.database);
     this.references = new ReferenceRepository(options.database);
     this.engine = options.engine;
+    this.analysisEngine = options.analysisEngine ?? options.engine;
     this.notifier = options.notifier;
     this.paths = options.paths;
     this.media = options.media ?? createMediaTools();
@@ -135,18 +139,30 @@ export class JobRunner {
     if (generationQueuedAt === undefined && analysisQueuedAt === undefined) {
       return false;
     }
-    const run = () => this.runQueued(generationQueuedAt, analysisQueuedAt);
+    const claimAnalysis =
+      analysisQueuedAt !== undefined &&
+      (generationQueuedAt === undefined || analysisQueuedAt < generationQueuedAt);
+    const run = () =>
+      this.runQueued(generationQueuedAt, analysisQueuedAt, claimAnalysis);
+    if (claimAnalysis) return run();
     return this.engineActivity ? this.engineActivity(run) : run();
   }
 
   private async runQueued(
     generationQueuedAt: number | undefined,
     analysisQueuedAt: number | undefined,
+    claimAnalysis: boolean,
   ): Promise<boolean> {
-    const health = await this.engine
-      .health(AbortSignal.timeout(5_000))
-      .catch(() => ({ status: "unavailable" as const }));
-    if (health.status !== "ready" && !this.ensureEngineReady) {
+    const health = claimAnalysis
+      ? ({ status: "ready" as const, modelId: "semantic-analysis" })
+      : await this.engine
+          .health(AbortSignal.timeout(5_000))
+          .catch(() => ({ status: "unavailable" as const }));
+    if (
+      !claimAnalysis &&
+      health.status !== "ready" &&
+      !this.ensureEngineReady
+    ) {
       await this.logger
         .write({
           level: "warn",
@@ -163,9 +179,6 @@ export class JobRunner {
       return false;
     }
 
-    const claimAnalysis =
-      analysisQueuedAt !== undefined &&
-      (generationQueuedAt === undefined || analysisQueuedAt < generationQueuedAt);
     const claimed = claimAnalysis
       ? this.analyses.claimOldestQueued()
       : this.jobs.claimOldestQueued()?.job;
@@ -197,7 +210,7 @@ export class JobRunner {
       return true;
     }
 
-    if (health.status !== "ready") {
+    if (!claimAnalysis && health.status !== "ready") {
       await this.logger
         .write({
           level: "info",
@@ -335,6 +348,7 @@ export class JobRunner {
 
   private async processAnalysis(claimed: AnalysisJob): Promise<void> {
     let temporarySource: string | undefined;
+    let engineJobId: string | undefined;
     try {
       if (this.stopping) return;
       let job = this.transitionAnalysis(claimed.id, "planning");
@@ -375,18 +389,15 @@ export class JobRunner {
       if (this.stopping || this.cancelAnalysisIfRequested(job.id)) return;
 
       job = this.transitionAnalysis(job.id, "generating");
-      const submitted = await this.engine.analyse(
+      const submitted = await this.analysisEngine.analyse(
         {
           sourcePath,
           ...(job.request.modelId ? { modelId: job.request.modelId } : {}),
         },
         AbortSignal.timeout(60_000),
       );
+      engineJobId = submitted.engineJobId;
       this.analyses.setEngineJobId(job.id, submitted.engineJobId);
-      if (temporarySource) {
-        await unlink(temporarySource).catch(() => undefined);
-        temporarySource = undefined;
-      }
       if (this.stopping || this.isAnalysisTerminal(job.id)) return;
 
       const startedAt = this.now();
@@ -400,7 +411,7 @@ export class JobRunner {
         ) {
           return;
         }
-        const status = await this.engine.analysisStatus(
+        const status = await this.analysisEngine.analysisStatus(
           submitted.engineJobId,
           AbortSignal.timeout(15_000),
         );
@@ -451,6 +462,9 @@ export class JobRunner {
         await this.fail(current.id, error);
       }
     } finally {
+      if (this.stopping && engineJobId) {
+        await this.analysisEngine.cancel(engineJobId).catch(() => undefined);
+      }
       if (temporarySource) await unlink(temporarySource).catch(() => undefined);
     }
   }
