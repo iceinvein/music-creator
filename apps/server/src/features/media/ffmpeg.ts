@@ -27,6 +27,12 @@ export interface AudioProbe {
 export interface MediaTools {
   probeAudio(path: string): Promise<AudioProbe>;
   normaliseReference(input: string, output: string): Promise<void>;
+  createAnalysisExcerpt(
+    input: string,
+    output: string,
+    startSeconds: number,
+    durationSeconds: number,
+  ): Promise<void>;
   encodeMp3(input: string, output: string): Promise<void>;
   extractWaveformPeaks(input: string, bins: number): Promise<number[]>;
 }
@@ -242,6 +248,31 @@ export function createMediaTools(options: MediaToolOptions = {}): MediaTools {
       });
     },
 
+    async createAnalysisExcerpt(input, output, startSeconds, durationSeconds) {
+      await runner({
+        command: ffmpegCommand,
+        arguments: [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-ss",
+          String(Math.max(startSeconds, 0)),
+          "-i",
+          input,
+          "-t",
+          String(durationSeconds),
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-c:a",
+          "pcm_s16le",
+          output,
+        ],
+      });
+    },
+
     async encodeMp3(input, output) {
       await runner({
         command: ffmpegCommand,
@@ -289,5 +320,6 @@ const defaultMediaTools = createMediaTools();
 
 export const probeAudio = defaultMediaTools.probeAudio;
 export const normaliseReference = defaultMediaTools.normaliseReference;
+export const createAnalysisExcerpt = defaultMediaTools.createAnalysisExcerpt;
 export const encodeMp3 = defaultMediaTools.encodeMp3;
 export const extractWaveformPeaks = defaultMediaTools.extractWaveformPeaks;

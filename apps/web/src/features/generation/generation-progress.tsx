@@ -22,6 +22,15 @@ export const stageCopy = {
   cataloguing: "Adding the track to your catalogue.",
 } as const satisfies Partial<Record<JobStatus, string>>;
 
+const analysisStageCopy = {
+  queued: "Waiting for the local model.",
+  loading_model: "Loading the audio model.",
+  planning: "Preparing the attached audio.",
+  generating: "Listening for musical structure and texture.",
+  encoding: "Organising the analysis.",
+  cataloguing: "Writing the track description.",
+} as const satisfies Partial<Record<JobStatus, string>>;
+
 const activeStages = new Set<JobStatus>(Object.keys(stageCopy) as JobStatus[]);
 const modelErrorCodes = new Set(["MODEL_UNAVAILABLE", "INSUFFICIENT_MEMORY"]);
 const invalidRetryCodes = new Set([
@@ -47,7 +56,11 @@ function RetryAction({ job }: { job: JobSummary }) {
     setRetrying(true);
     setRetryError(undefined);
     try {
-      await apiClient.retryGeneration(job.id);
+      if (job.kind === "analysis") {
+        await apiClient.retryAnalysis(job.id);
+      } else {
+        await apiClient.retryGeneration(job.id);
+      }
       setRetryQueued(true);
       void queryClient.invalidateQueries({
         queryKey: queryKeys.conversation(job.conversationId),
@@ -98,11 +111,11 @@ export function GenerationProgress({
     const canRetry = !error || !invalidRetryCodes.has(error.code);
     const copyDetails = async () => {
       const details = [
-        "Generation failure",
+        job.kind === "analysis" ? "Audio analysis failure" : "Generation failure",
         `Code: ${error?.code ?? "UNKNOWN"}`,
         `Diagnostic: ${error?.diagnosticId ?? "Unavailable"}`,
-        `Cause: ${error?.message ?? "The local render could not be completed."}`,
-        `Next action: ${error?.action ?? "Retry the generation. If it fails again, keep these details."}`,
+        `Cause: ${error?.message ?? (job.kind === "analysis" ? "The local model could not describe this audio." : "The local render could not be completed.")}`,
+        `Next action: ${error?.action ?? (job.kind === "analysis" ? "Retry the analysis. If it fails again, keep these details." : "Retry the generation. If it fails again, keep these details.")}`,
       ].join("\n");
       try {
         await navigator.clipboard.writeText(details);
@@ -116,14 +129,21 @@ export function GenerationProgress({
       <section
         className="generation-failure"
         role="region"
-        aria-label="Generation failed"
+        aria-label={job.kind === "analysis" ? "Audio analysis failed" : "Generation failed"}
       >
         <span className="generation-failure__icon" aria-hidden="true">
           <TriangleAlert />
         </span>
         <div className="generation-failure__body">
-          <strong>Generation stopped</strong>
-          <p>{job.error?.message ?? "The local render could not be completed."}</p>
+          <strong>
+            {job.kind === "analysis" ? "Analysis stopped" : "Generation stopped"}
+          </strong>
+          <p>
+            {job.error?.message ??
+              (job.kind === "analysis"
+                ? "The local model could not describe this audio."
+                : "The local render could not be completed.")}
+          </p>
           {job.error?.action ? (
             <p className="generation-failure__action">{job.error.action}</p>
           ) : null}
@@ -160,16 +180,21 @@ export function GenerationProgress({
     return (
       <section
         className="generation-terminal generation-terminal--cancelled"
-        aria-label="Generation cancelled"
+        aria-label={job.kind === "analysis" ? "Audio analysis cancelled" : "Generation cancelled"}
       >
         <Ban aria-hidden="true" />
-        <span>Generation cancelled.</span>
+        <span>
+          {job.kind === "analysis"
+            ? "Audio analysis cancelled."
+            : "Generation cancelled."}
+        </span>
         <RetryAction job={job} />
       </section>
     );
   }
 
   if (job.status === "completed") {
+    if (job.kind === "analysis") return null;
     return (
       <section className="generation-terminal" aria-label="Generation completed">
         <Check aria-hidden="true" />
@@ -184,12 +209,13 @@ export function GenerationProgress({
       ? undefined
       : Math.min(Math.max(job.progress, 0), 1);
   const percent = progress === undefined ? undefined : Math.round(progress * 100);
+  const copy = job.kind === "analysis" ? analysisStageCopy : stageCopy;
 
   return (
     <section
       className="generation-progress"
       role="region"
-      aria-label="Generation progress"
+      aria-label={job.kind === "analysis" ? "Audio analysis progress" : "Generation progress"}
     >
       <div className="generation-progress__signal" aria-hidden="true">
         <span />
@@ -199,7 +225,7 @@ export function GenerationProgress({
       </div>
       <div className="generation-progress__body">
         <div className="generation-progress__copy">
-          <span>{stageCopy[job.stage as keyof typeof stageCopy]}</span>
+          <span>{copy[job.stage as keyof typeof copy]}</span>
           <span className="generation-progress__metrics">
             {elapsedSeconds === undefined ? null : (
               <span>
@@ -213,7 +239,7 @@ export function GenerationProgress({
           <div
             className="generation-progress__bar"
             role="progressbar"
-            aria-label="Reported generation progress"
+            aria-label={job.kind === "analysis" ? "Reported analysis progress" : "Reported generation progress"}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}

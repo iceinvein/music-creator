@@ -51,6 +51,13 @@ const errors: Record<string, ErrorDefinition> = {
     action: "Choose an available reference audio file before retrying.",
   },
   GENERATION_NOT_FOUND: { status: 404 },
+  ANALYSIS_NOT_FOUND: { status: 404 },
+  ANALYSIS_MESSAGE_REQUIRED: { status: 409 },
+  ENGINE_ANALYSIS_FAILED: {
+    status: 500,
+    message: "The local model could not describe this audio.",
+    action: "Retry the analysis. If it fails again, copy the diagnostic details.",
+  },
   JOB_NOT_CANCELLABLE: { status: 409 },
   JOB_NOT_RETRYABLE: { status: 409 },
   RETRY_DURATION_UNSAFE: {

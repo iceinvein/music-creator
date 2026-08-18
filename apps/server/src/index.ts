@@ -89,6 +89,7 @@ const jobRunner = new JobRunner({
   engine,
   notifier: eventNotifier,
   paths,
+  media,
   completionHandler: async (job, completion) => {
     await finaliseTrack({ database, paths, media }, job, completion);
     return "completed";

@@ -173,6 +173,25 @@ type RetryResult = InferResponseType<
   RpcClient["api"]["generations"][":id"]["retry"]["$post"],
   202
 >;
+type AnalysisInput = InferRequestType<
+  RpcClient["api"]["analyses"]["$post"]
+>["json"];
+type AnalysisResult = InferResponseType<
+  RpcClient["api"]["analyses"]["$post"],
+  202
+>;
+type AnalysisJobResult = InferResponseType<
+  RpcClient["api"]["analyses"][":id"]["$get"],
+  200
+>;
+type CancelAnalysisResult = InferResponseType<
+  RpcClient["api"]["analyses"][":id"]["cancel"]["$post"],
+  200
+>;
+type RetryAnalysisResult = InferResponseType<
+  RpcClient["api"]["analyses"][":id"]["retry"]["$post"],
+  202
+>;
 export type TrackListInput = InferRequestType<
   RpcClient["api"]["tracks"]["$get"]
 >["query"];
@@ -295,6 +314,26 @@ export function createApiClient(options: ApiClientOptions = {}) {
     async retryGeneration(id: string): Promise<RetryResult> {
       return unwrap(
         await rpc.api.generations[":id"].retry.$post({ param: { id } }),
+      );
+    },
+
+    async createAnalysis(input: AnalysisInput): Promise<AnalysisResult> {
+      return unwrap(await rpc.api.analyses.$post({ json: input }));
+    },
+
+    async getAnalysis(id: string): Promise<AnalysisJobResult> {
+      return unwrap(await rpc.api.analyses[":id"].$get({ param: { id } }));
+    },
+
+    async cancelAnalysis(id: string): Promise<CancelAnalysisResult> {
+      return unwrap(
+        await rpc.api.analyses[":id"].cancel.$post({ param: { id } }),
+      );
+    },
+
+    async retryAnalysis(id: string): Promise<RetryAnalysisResult> {
+      return unwrap(
+        await rpc.api.analyses[":id"].retry.$post({ param: { id } }),
       );
     },
 

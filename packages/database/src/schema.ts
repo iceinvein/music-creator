@@ -71,16 +71,23 @@ export const generationJobs = sqliteTable(
     assistantMessageId: text("assistant_message_id")
       .notNull()
       .references(() => messages.id, { onDelete: "cascade" }),
+    userMessageId: text("user_message_id").references(() => messages.id, {
+      onDelete: "cascade",
+    }),
     attemptOfJobId: text("attempt_of_job_id").references(
       (): AnySQLiteColumn => generationJobs.id,
     ),
     status: text("status").$type<JobStatus>().notNull(),
     stage: text("stage").$type<JobStatus>().notNull(),
+    kind: text("kind", { enum: ["generation", "analysis"] })
+      .notNull()
+      .default("generation"),
     mode: text("mode", { enum: ["create", "inspired", "remix"] }).notNull(),
     requestJson: text("request_json").notNull(),
     engineId: text("engine_id"),
     engineJobId: text("engine_job_id"),
     progressJson: text("progress_json"),
+    resultJson: text("result_json"),
     errorCode: text("error_code"),
     errorMessage: text("error_message"),
     errorAction: text("error_action"),

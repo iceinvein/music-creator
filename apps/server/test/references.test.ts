@@ -37,6 +37,9 @@ function fakeMediaTools(): MediaTools {
       normalisationCount += 1;
       await Bun.write(output, Bun.file(input));
     },
+    async createAnalysisExcerpt(input, output) {
+      await Bun.write(output, Bun.file(input));
+    },
     async encodeMp3() {},
     async extractWaveformPeaks() {
       return [];

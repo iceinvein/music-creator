@@ -1,6 +1,7 @@
-import type { GenerationMode } from "@music-creator/domain";
+import type { Reference } from "@music-creator/domain";
 import { FileAudio, Paperclip, Trash2, UploadCloud } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
+import type { ComposerMode } from "./mode-selector";
 
 export type SampleUploadState = "idle" | "uploading" | "uploaded";
 
@@ -11,21 +12,31 @@ function fileSize(bytes: number): string {
   return `${(bytes / (1_024 * 1_024)).toFixed(1)} MB`;
 }
 
+function duration(seconds: number): string {
+  const total = Math.max(Math.round(seconds), 0);
+  const minutes = Math.floor(total / 60);
+  return `${minutes}:${String(total % 60).padStart(2, "0")}`;
+}
+
 export function SampleAttachment({
   mode,
   file,
+  existingReference,
   permissionConfirmed,
   uploadState,
   error,
   onFile,
+  onExistingReferenceClear,
   onPermissionChange,
 }: {
-  mode: GenerationMode;
+  mode: ComposerMode;
   file: File | undefined;
+  existingReference?: Reference;
   permissionConfirmed: boolean;
   uploadState: SampleUploadState;
   error: string | undefined;
   onFile(file: File | undefined): void;
+  onExistingReferenceClear?(): void;
   onPermissionChange(confirmed: boolean): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -40,7 +51,8 @@ export function SampleAttachment({
     setDragging(false);
     receiveFiles(event.dataTransfer.files);
   };
-  const showPermission = mode !== "create" || file !== undefined;
+  const showPermission = !existingReference && (mode !== "create" || file !== undefined);
+  const selectedName = file?.name ?? existingReference?.originalName;
 
   return (
     <div
@@ -62,27 +74,32 @@ export function SampleAttachment({
         className="sr-only"
         type="file"
         accept={supportedAudio}
-        aria-label="Add sample"
+        aria-label={mode === "describe" ? "Attach audio to describe" : "Add sample"}
         onChange={(event) => receiveFiles(event.currentTarget.files)}
       />
 
-      {file ? (
+      {file || existingReference ? (
         <div className="sample-file">
           <span className="sample-file__icon" aria-hidden="true">
             <FileAudio />
           </span>
           <span className="sample-file__copy">
-            <strong>{file.name}</strong>
-            <small>{fileSize(file.size)} · Local reference</small>
+            <strong>{selectedName}</strong>
+            <small>
+              {file
+                ? `${fileSize(file.size)} · Local audio`
+                : `${duration(existingReference!.durationSeconds)} · Saved attachment`}
+            </small>
           </span>
           <button
             type="button"
             className="sample-file__remove"
-            aria-label={`Remove ${file.name}`}
+            aria-label={`Remove ${selectedName}`}
             disabled={uploadState === "uploading"}
             onClick={() => {
               if (input.current) input.current.value = "";
-              onFile(undefined);
+              if (file) onFile(undefined);
+              else onExistingReferenceClear?.();
             }}
           >
             <Trash2 />
@@ -95,7 +112,11 @@ export function SampleAttachment({
           onClick={() => input.current?.click()}
         >
           {dragging ? <UploadCloud aria-hidden="true" /> : <Paperclip aria-hidden="true" />}
-          {dragging ? "Drop audio here" : "Add sample"}
+          {dragging
+            ? "Drop audio here"
+            : mode === "describe"
+              ? "Attach audio"
+              : "Add sample"}
           <span>or drag audio</span>
         </button>
       )}
@@ -107,7 +128,11 @@ export function SampleAttachment({
             checked={permissionConfirmed}
             onChange={(event) => onPermissionChange(event.currentTarget.checked)}
           />
-          <span>I have permission to use this audio.</span>
+          <span>
+            {mode === "describe"
+              ? "I have permission to analyze this audio."
+              : "I have permission to use this audio."}
+          </span>
         </label>
       ) : null}
 

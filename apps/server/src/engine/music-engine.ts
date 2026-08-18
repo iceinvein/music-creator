@@ -1,3 +1,5 @@
+import type { AudioAnalysisResult } from "@music-creator/domain";
+
 export type EngineCapabilities = {
   modes: Array<"create" | "inspired" | "remix">;
   minDurationSeconds: number;
@@ -61,6 +63,26 @@ export type EngineJobStatus =
       message: string;
     };
 
+export type EngineAudioAnalysisRequest = {
+  sourcePath: string;
+  modelId?: string;
+};
+
+export type EngineAudioAnalysisStatus =
+  | {
+      state: "queued" | "analysing";
+      progress?: number;
+    }
+  | {
+      state: "completed";
+      result: AudioAnalysisResult;
+    }
+  | {
+      state: "failed";
+      code: string;
+      message: string;
+    };
+
 export interface MusicEngine {
   capabilities(signal?: AbortSignal): Promise<EngineCapabilities>;
   health(signal?: AbortSignal): Promise<EngineHealth>;
@@ -74,5 +96,13 @@ export interface MusicEngine {
     signal?: AbortSignal,
   ): Promise<{ engineJobId: string }>;
   status(engineJobId: string, signal?: AbortSignal): Promise<EngineJobStatus>;
+  analyse(
+    request: EngineAudioAnalysisRequest,
+    signal?: AbortSignal,
+  ): Promise<{ engineJobId: string }>;
+  analysisStatus(
+    engineJobId: string,
+    signal?: AbortSignal,
+  ): Promise<EngineAudioAnalysisStatus>;
   cancel(engineJobId: string): Promise<"cancelled" | "unsupported">;
 }

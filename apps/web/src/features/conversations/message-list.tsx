@@ -1,7 +1,14 @@
-import type { JobSummary, Message, Track } from "@music-creator/domain";
+import type {
+  JobSummary,
+  Message,
+  Reference,
+  Track,
+} from "@music-creator/domain";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { FileAudio } from "lucide-react";
 import { useRef } from "react";
 import { StatusAnnouncer } from "@/components/status-announcer";
+import { AudioAnalysisResult } from "@/features/analysis/audio-analysis-result";
 import { GenerationProgress } from "@/features/generation/generation-progress";
 import { TrackCard } from "@/features/player/track-card";
 import type { ConversationStreamState } from "./event-reducer";
@@ -31,6 +38,26 @@ interface MessageRow {
   track?: Track;
   prompt?: string;
   repeatedFailure: boolean;
+  attachment?: Reference;
+}
+
+function attachmentDuration(seconds: number): string {
+  const total = Math.max(Math.round(seconds), 0);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function MessageAttachment({ reference }: { reference: Reference }) {
+  return (
+    <div className="message-attachment" aria-label={`Attached audio ${reference.originalName}`}>
+      <span aria-hidden="true">
+        <FileAudio />
+      </span>
+      <p>
+        <strong>{reference.originalName}</strong>
+        <small>{attachmentDuration(reference.durationSeconds)} · Audio</small>
+      </p>
+    </div>
+  );
 }
 
 function ConversationMessage({
@@ -42,7 +69,12 @@ function ConversationMessage({
   tracks: Track[];
   elapsedSeconds: Record<string, number>;
 }) {
-  const { message, job, track, prompt, repeatedFailure } = row;
+  const { message, job, track, prompt, repeatedFailure, attachment } = row;
+  const completedAnalysis =
+    job?.kind === "analysis" &&
+    job.status === "completed" &&
+    job.analysis &&
+    job.reference;
   return (
     <>
       {message.role === "assistant" ? (
@@ -51,15 +83,22 @@ function ConversationMessage({
         </span>
       ) : null}
       <article aria-label={message.role === "user" ? "You" : "Music Creator"}>
-        {message.content && !repeatedFailure ? (
+        {message.content && !repeatedFailure && !completedAnalysis ? (
           <p className="conversation-message__copy">{message.content}</p>
         ) : null}
+        {attachment ? <MessageAttachment reference={attachment} /> : null}
         {job ? (
           <GenerationProgress
             job={job}
             {...(elapsedSeconds[job.id] === undefined
               ? {}
               : { elapsedSeconds: elapsedSeconds[job.id] })}
+          />
+        ) : null}
+        {completedAnalysis ? (
+          <AudioAnalysisResult
+            result={job.analysis!}
+            reference={job.reference!}
           />
         ) : null}
         {track ? (
@@ -78,6 +117,16 @@ export function MessageList({ state }: { state: ConversationStreamState }) {
   const scrollElement = useRef<HTMLDivElement>(null);
   const messages = chronologicalMessages(state.messages);
   const jobs = jobsByAssistantMessage(state.jobs);
+  const attachmentsByUserMessage = Object.fromEntries(
+    Object.values(state.jobs)
+      .filter(
+        (job) =>
+          job.kind === "analysis" &&
+          job.userMessageId !== undefined &&
+          job.reference !== undefined,
+      )
+      .map((job) => [job.userMessageId!, job.reference!]),
+  );
   const tracks = Object.values(state.tracks).sort(
     (left, right) => left.createdAt - right.createdAt,
   );
@@ -100,6 +149,9 @@ export function MessageList({ state }: { state: ConversationStreamState }) {
       ...(track === undefined ? {} : { track }),
       ...(prompt === undefined ? {} : { prompt }),
       repeatedFailure,
+      ...(attachmentsByUserMessage[message.id] === undefined
+        ? {}
+        : { attachment: attachmentsByUserMessage[message.id] }),
     };
   });
   const shouldVirtualize = rows.length > 200;

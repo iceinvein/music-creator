@@ -37,7 +37,7 @@ function generationRequest(
 
 function queuedGeneration(request = generationRequest()) {
   const assistantMessage = assistantStreamingMessageFixture();
-  const job = { ...jobFixture(), request };
+  const job = { ...jobFixture(), kind: "generation" as const, request };
   return {
     job,
     userMessage: {
@@ -54,7 +54,7 @@ function queuedGeneration(request = generationRequest()) {
 
 async function chooseMode(
   user: ReturnType<typeof userEvent.setup>,
-  name: "Create" | "Inspired by" | "Remix",
+  name: "Create" | "Inspired by" | "Remix" | "Describe audio",
 ) {
   await user.click(screen.getByRole("combobox", { name: "Mode" }));
   await user.click(await screen.findByRole("option", { name }));
@@ -75,6 +75,7 @@ beforeEach(() => {
   );
   vi.spyOn(apiClient, "cancelGeneration").mockResolvedValue({
     ...jobFixture({ status: "cancelled", stage: "cancelled" }),
+    kind: "generation",
     request: generationRequest(),
   });
 });
@@ -82,6 +83,110 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("generation composer", () => {
+  it("uploads and queues an attached track for analysis in the same composer", async () => {
+    const user = userEvent.setup();
+    const assistantMessage = assistantStreamingMessageFixture();
+    const userMessage = {
+      ...assistantMessage,
+      id: "018ff95e-0f1f-7ba0-a453-d92a96987d56",
+      role: "user" as const,
+      content: "Describe this track",
+      status: "complete" as const,
+    };
+    const createAnalysis = vi.spyOn(apiClient, "createAnalysis").mockResolvedValue({
+      job: {
+        ...jobFixture(),
+        kind: "analysis",
+        userMessageId: userMessage.id,
+        reference,
+        request: {
+          conversationId,
+          referenceId: reference.id,
+          question: "Describe this track",
+          engineId: "ace-step",
+          modelId: "acestep-v15-turbo",
+        },
+      },
+      userMessage,
+      assistantMessage,
+      events: [],
+    });
+    renderApp(<GenerationComposer conversationId={conversationId} />);
+
+    await chooseMode(user, "Describe audio");
+    await user.type(
+      screen.getByRole("textbox", { name: "Analysis request" }),
+      "Describe this track",
+    );
+    await user.upload(
+      screen.getByLabelText("Attach audio to describe"),
+      new File(["RIFF audio"], "warm-groove.wav", { type: "audio/wav" }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "I have permission to analyze this audio.",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Describe track" }));
+
+    await waitFor(() => expect(createAnalysis).toHaveBeenCalledOnce());
+    expect(apiClient.uploadReference).toHaveBeenCalledOnce();
+    expect(createAnalysis).toHaveBeenCalledWith({
+      conversationId,
+      referenceId: reference.id,
+      question: "Describe this track",
+      engineId: "ace-step",
+      modelId: "acestep-v15-turbo",
+    });
+  });
+
+  it("uses analysis-specific permission validation", async () => {
+    const user = userEvent.setup();
+    renderApp(<GenerationComposer conversationId={conversationId} />);
+
+    await chooseMode(user, "Describe audio");
+    await user.upload(
+      screen.getByLabelText("Attach audio to describe"),
+      new File(["RIFF audio"], "warm-groove.wav", { type: "audio/wav" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Describe track" }));
+
+    expect(
+      screen.getByText(
+        "Confirm that you have permission to analyze this audio.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("focuses and announces a setup loaded from an analysis result", async () => {
+    const rendered = renderApp(
+      <GenerationComposer conversationId={conversationId} />,
+      { route: `/chat/${conversationId}` },
+    );
+
+    await act(async () => {
+      await rendered.router.navigate(`/chat/${conversationId}`, {
+        state: {
+          generationDraft: {
+            prompt: "Warm downtempo electronica",
+            mode: "inspired",
+            composition: "instrumental",
+            durationPreset: "30",
+            durationSeconds: 30,
+            existingReference: reference,
+          },
+        },
+      });
+    });
+
+    const prompt = screen.getByRole("textbox", { name: "Track description" });
+    expect(prompt).toHaveFocus();
+    expect(prompt).toHaveValue("Warm downtempo electronica");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Create setup loaded from the audio description.",
+    );
+  });
+
   it("requires a sample in Inspired By mode", async () => {
     const user = userEvent.setup();
     renderApp(<GenerationComposer conversationId={conversationId} />);
@@ -221,7 +326,10 @@ describe("generation composer", () => {
     expect(rendered.router.state.location.pathname).toBe(
       `/chat/${conversationId}`,
     );
-    expect(rendered.router.state.location.state).toEqual({ activeJobId: jobId });
+    expect(rendered.router.state.location.state).toEqual({
+      activeJobId: jobId,
+      activeJobKind: "generation",
+    });
     expect(apiClient.createGeneration).toHaveBeenCalledWith(
       expect.objectContaining({
         conversationId,

@@ -1,10 +1,17 @@
 import type { JobStatus } from "./jobs";
-import type { Message, PublicError, Track } from "./resources";
+import type { AudioAnalysisResult } from "./analysis";
+import type { Message, PublicError, Reference, Track } from "./resources";
+
+export type JobKind = "generation" | "analysis";
 
 export interface JobSummary {
   id: string;
+  kind: JobKind;
   conversationId: string;
   assistantMessageId: string;
+  userMessageId?: string;
+  reference?: Reference;
+  analysis?: AudioAnalysisResult;
   attemptOfJobId?: string;
   status: JobStatus;
   stage: JobStatus;
@@ -36,7 +43,11 @@ export type GenerationEvent = GenerationEventEnvelope &
     | { type: "job.plan_ready"; payload: { jobId: string; summary: string } }
     | {
         type: "job.completed" | "job.failed" | "job.cancelled";
-        payload: { jobId: string; error?: PublicError };
+        payload: {
+          jobId: string;
+          error?: PublicError;
+          analysis?: AudioAnalysisResult;
+        };
       }
     | { type: "track.created"; payload: { jobId: string; track: Track } }
     | { type: "heartbeat"; payload: { serverTime: number } }

@@ -129,7 +129,8 @@ function validPayload(type: StreamedEventType, payload: unknown): boolean {
     case "job.cancelled":
       return (
         isString(payload.jobId) &&
-        (payload.error === undefined || isPublicError(payload.error))
+        (payload.error === undefined || isPublicError(payload.error)) &&
+        (payload.analysis === undefined || isRecord(payload.analysis))
       );
     case "track.created":
       return isString(payload.jobId) && isTrack(payload.track);

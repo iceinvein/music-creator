@@ -1,6 +1,7 @@
 export * from "./client";
 export * from "./migrate";
 export * from "./repositories/conversations";
+export * from "./repositories/analyses";
 export * from "./repositories/jobs";
 export * from "./repositories/models";
 export * from "./repositories/references";

@@ -250,6 +250,9 @@ describe("generation API", () => {
         context.engine.generate(generation, plan, signal),
       status: (engineJobId, signal) =>
         context.engine.status(engineJobId, signal),
+      analyse: (analysis, signal) => context.engine.analyse(analysis, signal),
+      analysisStatus: (engineJobId, signal) =>
+        context.engine.analysisStatus(engineJobId, signal),
       cancel: (engineJobId) => context.engine.cancel(engineJobId),
     };
     const service = new GenerationService({
@@ -304,6 +307,9 @@ describe("generation API", () => {
           context.engine.generate(generation, plan, signal),
         status: (engineJobId, signal) =>
           context.engine.status(engineJobId, signal),
+        analyse: (analysis, signal) => context.engine.analyse(analysis, signal),
+        analysisStatus: (engineJobId, signal) =>
+          context.engine.analysisStatus(engineJobId, signal),
         cancel: (engineJobId) => context.engine.cancel(engineJobId),
       },
       notifier: context.notifier,
@@ -344,6 +350,9 @@ describe("generation API", () => {
         await statusGate;
         return context.engine.status(engineJobId, signal);
       },
+      analyse: (analysis, signal) => context.engine.analyse(analysis, signal),
+      analysisStatus: (engineJobId, signal) =>
+        context.engine.analysisStatus(engineJobId, signal),
       cancel: async () => "unsupported",
     };
     const service = new GenerationService({

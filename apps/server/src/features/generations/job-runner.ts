@@ -1,22 +1,29 @@
 import {
+  AnalysisRepository,
   JobRepository,
   ReferenceRepository,
+  type AnalysisJob,
   type AppDatabase,
   type GenerationJob,
 } from "@music-creator/database";
 import { DomainError } from "@music-creator/domain";
+import { mkdir, unlink } from "node:fs/promises";
+import { dirname } from "node:path";
 import {
   noopDiagnosticLogger,
   type DiagnosticLogger,
 } from "../../diagnostics/logger";
 import type {
   EngineGenerationRequest,
+  EngineAudioAnalysisStatus,
   EngineHealth,
   EngineJobStatus,
   MusicEngine,
 } from "../../engine/music-engine";
 import type { EventNotifier } from "../../runtime/event-notifier";
 import { ManagedPaths } from "../media/managed-paths";
+import { createMediaTools, type MediaTools } from "../media/ffmpeg";
+import { analysisResultCopy } from "../analyses/result-copy";
 import { toPublicGenerationError } from "./error-mapping";
 import { isUnsafeAutomaticRetry, unsafeRetryError } from "./safety";
 
@@ -35,6 +42,7 @@ export interface JobRunnerOptions {
   engine: MusicEngine;
   notifier: EventNotifier;
   paths: ManagedPaths;
+  media?: MediaTools;
   pollIntervalMs?: number;
   idleIntervalMs?: number;
   sleep?: (milliseconds: number) => Promise<void>;
@@ -47,10 +55,12 @@ export interface JobRunnerOptions {
 
 export class JobRunner {
   private readonly jobs: JobRepository;
+  private readonly analyses: AnalysisRepository;
   private readonly references: ReferenceRepository;
   private readonly engine: MusicEngine;
   private readonly notifier: EventNotifier;
   private readonly paths: ManagedPaths;
+  private readonly media: MediaTools;
   private readonly pollIntervalMs: number;
   private readonly idleIntervalMs: number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
@@ -68,10 +78,12 @@ export class JobRunner {
 
   constructor(options: JobRunnerOptions) {
     this.jobs = new JobRepository(options.database);
+    this.analyses = new AnalysisRepository(options.database);
     this.references = new ReferenceRepository(options.database);
     this.engine = options.engine;
     this.notifier = options.notifier;
     this.paths = options.paths;
+    this.media = options.media ?? createMediaTools();
     this.pollIntervalMs = options.pollIntervalMs ?? 1_000;
     this.idleIntervalMs = options.idleIntervalMs ?? 5_000;
     this.sleep = options.sleep ?? ((milliseconds) => Bun.sleep(milliseconds));
@@ -113,7 +125,11 @@ export class JobRunner {
   }
 
   async runNext(): Promise<boolean> {
-    if (this.jobs.countByStatus("queued") === 0) return false;
+    const generationQueuedAt = this.jobs.oldestQueuedCreatedAt();
+    const analysisQueuedAt = this.analyses.oldestQueuedCreatedAt();
+    if (generationQueuedAt === undefined && analysisQueuedAt === undefined) {
+      return false;
+    }
     const health = await this.engine
       .health(AbortSignal.timeout(5_000))
       .catch(() => ({ status: "unavailable" as const }));
@@ -125,33 +141,45 @@ export class JobRunner {
           context: {
             reason: "engine_not_ready",
             engineStatus: health.status,
-            queuedJobs: this.jobs.countByStatus("queued"),
+            queuedJobs:
+              this.jobs.countByStatus("queued") +
+              this.analyses.countByStatus("queued"),
           },
         })
         .catch(() => undefined);
       return false;
     }
 
-    const claimed = this.jobs.claimOldestQueued();
+    const claimAnalysis =
+      analysisQueuedAt !== undefined &&
+      (generationQueuedAt === undefined || analysisQueuedAt < generationQueuedAt);
+    const claimed = claimAnalysis
+      ? this.analyses.claimOldestQueued()
+      : this.jobs.claimOldestQueued()?.job;
     if (!claimed) return false;
-    this.notifier.notify(claimed.job.conversationId);
+    this.notifier.notify(claimed.conversationId);
     await this.logger
       .write({
         level: "info",
-        event: "generation.job.claimed",
-        jobId: claimed.job.id,
+        event: `${claimed.kind}.job.claimed`,
+        jobId: claimed.id,
         context: {
-          durationSeconds: claimed.job.request.durationSeconds,
-          attemptOfJobId: claimed.job.attemptOfJobId,
+          ...(claimed.kind === "generation"
+            ? { durationSeconds: claimed.request.durationSeconds }
+            : {
+                referenceId: claimed.request.referenceId,
+                sourceDurationSeconds: claimed.reference.durationSeconds,
+              }),
+          attemptOfJobId: claimed.attemptOfJobId,
           engineStatus: health.status,
         },
       })
       .catch(() => undefined);
 
-    if (isUnsafeAutomaticRetry(claimed.job)) {
+    if (claimed.kind === "generation" && isUnsafeAutomaticRetry(claimed)) {
       await this.fail(
-        claimed.job.id,
-        unsafeRetryError(claimed.job.request.durationSeconds),
+        claimed.id,
+        unsafeRetryError(claimed.request.durationSeconds),
       );
       return true;
     }
@@ -160,8 +188,8 @@ export class JobRunner {
       await this.logger
         .write({
           level: "info",
-          event: "generation.engine.auto_starting",
-          jobId: claimed.job.id,
+          event: `${claimed.kind}.engine.auto_starting`,
+          jobId: claimed.id,
           context: { previousStatus: health.status },
         })
         .catch(() => undefined);
@@ -170,14 +198,14 @@ export class JobRunner {
         if (started.status !== "ready") {
           throw new DomainError(
             "ENGINE_UNAVAILABLE",
-            "The local engine did not become ready for the queued generation.",
+            "The local engine did not become ready for the queued task.",
           );
         }
         await this.logger
           .write({
             level: "info",
-            event: "generation.engine.ready",
-            jobId: claimed.job.id,
+            event: `${claimed.kind}.engine.ready`,
+            jobId: claimed.id,
             context: {
               modelId: started.modelId,
               device: started.device,
@@ -185,12 +213,16 @@ export class JobRunner {
           })
           .catch(() => undefined);
       } catch (error) {
-        await this.fail(claimed.job.id, error);
+        await this.fail(claimed.id, error);
         return true;
       }
     }
 
-    await this.process(claimed.job);
+    if (claimed.kind === "analysis") {
+      await this.processAnalysis(claimed);
+    } else {
+      await this.process(claimed);
+    }
     return true;
   }
 
@@ -288,6 +320,148 @@ export class JobRunner {
     }
   }
 
+  private async processAnalysis(claimed: AnalysisJob): Promise<void> {
+    let temporarySource: string | undefined;
+    try {
+      if (this.stopping) return;
+      let job = this.transitionAnalysis(claimed.id, "planning");
+      if (this.isAnalysisTerminal(job.id)) return;
+
+      const reference = this.references.get(job.request.referenceId);
+      if (!reference) {
+        throw new DomainError("REFERENCE_NOT_FOUND", "Reference not found.");
+      }
+      let sourcePath = this.paths.assertManaged(reference.normalisedPath);
+      if (reference.durationSeconds > 60) {
+        temporarySource = this.paths.stagingJobFile(
+          job.id,
+          "analysis-excerpt.wav",
+        );
+        await mkdir(dirname(temporarySource), { recursive: true });
+        const startSeconds = Math.max((reference.durationSeconds - 60) / 2, 0);
+        await this.media.createAnalysisExcerpt(
+          sourcePath,
+          temporarySource,
+          startSeconds,
+          60,
+        );
+        sourcePath = temporarySource;
+        await this.logger
+          .write({
+            level: "info",
+            event: "analysis.audio.excerpt_created",
+            jobId: job.id,
+            context: {
+              sourceDurationSeconds: reference.durationSeconds,
+              excerptStartSeconds: startSeconds,
+              excerptDurationSeconds: 60,
+            },
+          })
+          .catch(() => undefined);
+      }
+      if (this.stopping || this.cancelAnalysisIfRequested(job.id)) return;
+
+      job = this.transitionAnalysis(job.id, "generating");
+      const submitted = await this.engine.analyse(
+        {
+          sourcePath,
+          ...(job.request.modelId ? { modelId: job.request.modelId } : {}),
+        },
+        AbortSignal.timeout(60_000),
+      );
+      this.analyses.setEngineJobId(job.id, submitted.engineJobId);
+      if (temporarySource) {
+        await unlink(temporarySource).catch(() => undefined);
+        temporarySource = undefined;
+      }
+      if (this.stopping || this.isAnalysisTerminal(job.id)) return;
+
+      const startedAt = this.now();
+      let previousProgress: number | undefined;
+      while (true) {
+        if (this.stopping) return;
+        const current = this.analyses.get(job.id);
+        if (
+          !current ||
+          ["failed", "cancelled", "completed"].includes(current.status)
+        ) {
+          return;
+        }
+        const status = await this.engine.analysisStatus(
+          submitted.engineJobId,
+          AbortSignal.timeout(15_000),
+        );
+        if (this.stopping) return;
+        if (status.state === "completed") {
+          await this.completeAnalysis(job.id, status);
+          return;
+        }
+        if (status.state === "failed") {
+          const fresh = this.analyses.get(job.id);
+          if (
+            !fresh ||
+            ["failed", "cancelled", "completed"].includes(fresh.status)
+          ) {
+            return;
+          }
+          if (fresh.cancelRequestedAt) {
+            this.transitionAnalysis(job.id, "cancelled");
+          } else {
+            await this.fail(
+              job.id,
+              new DomainError(
+                status.code,
+                "The local model could not describe this audio.",
+                { workerCode: status.code },
+              ),
+            );
+          }
+          return;
+        }
+        if (status.progress !== previousProgress) {
+          previousProgress = status.progress;
+          this.analyses.recordProgress(
+            job.id,
+            status.progress,
+            Math.max((this.now() - startedAt) / 1_000, 0),
+          );
+          this.notifier.notify(job.conversationId);
+        }
+        await this.sleep(this.pollIntervalMs);
+      }
+    } catch (error) {
+      const current = this.analyses.get(claimed.id);
+      if (
+        current &&
+        !["completed", "failed", "cancelled"].includes(current.status)
+      ) {
+        await this.fail(current.id, error);
+      }
+    } finally {
+      if (temporarySource) await unlink(temporarySource).catch(() => undefined);
+    }
+  }
+
+  private async completeAnalysis(
+    id: string,
+    status: Extract<EngineAudioAnalysisStatus, { state: "completed" }>,
+  ): Promise<void> {
+    const current = this.analyses.get(id);
+    if (!current) return;
+    if (current.cancelRequestedAt) {
+      this.transitionAnalysis(id, "cancelled");
+      return;
+    }
+    this.transitionAnalysis(id, "encoding");
+    const result = {
+      ...status.result,
+      durationSeconds: current.reference.durationSeconds,
+    };
+    this.analyses.recordResult(id, result, analysisResultCopy(result));
+    this.transitionAnalysis(id, "cataloguing");
+    this.transitionAnalysis(id, "completed");
+  }
+
   private async complete(
     id: string,
     status: Extract<EngineJobStatus, { state: "completed" }>,
@@ -368,9 +542,26 @@ export class JobRunner {
     return result.job;
   }
 
+  private transitionAnalysis(
+    id: string,
+    status: Parameters<AnalysisRepository["transition"]>[1],
+  ) {
+    const job = this.analyses.transition(id, status);
+    this.notifier.notify(job.conversationId);
+    void this.logger
+      .write({
+        level: "info",
+        event: "analysis.job.stage_changed",
+        jobId: id,
+        context: { stage: status },
+      })
+      .catch(() => undefined);
+    return job;
+  }
+
   private async fail(id: string, error: unknown): Promise<void> {
     const { status: _status, ...publicError } = toPublicGenerationError(error);
-    const current = this.jobs.get(id);
+    const current = this.jobs.get(id) ?? this.analyses.get(id);
     await this.logger
       .write({
         level: "error",
@@ -379,11 +570,22 @@ export class JobRunner {
         jobId: id,
         context: {
           stage: current?.stage,
-          durationSeconds: current?.request.durationSeconds,
-          mode: current?.request.mode,
-          composition: current?.request.composition,
-          quality: current?.request.quality,
-          modelId: current?.request.modelId,
+          kind: current?.kind,
+          ...(current?.kind === "generation"
+            ? {
+                durationSeconds: current.request.durationSeconds,
+                mode: current.request.mode,
+                composition: current.request.composition,
+                quality: current.request.quality,
+                modelId: current.request.modelId,
+              }
+            : current?.kind === "analysis"
+              ? {
+                  referenceId: current.request.referenceId,
+                  sourceDurationSeconds: current.reference.durationSeconds,
+                  modelId: current.request.modelId,
+                }
+              : {}),
           attemptOfJobId: current?.attemptOfJobId,
           engineJobId: current?.engineJobId,
           elapsedMs: current?.startedAt !== undefined
@@ -394,13 +596,33 @@ export class JobRunner {
         },
       })
       .catch(() => undefined);
-    const result = this.jobs.transition(id, "failed", { error: publicError });
-    this.notifier.notify(result.job.conversationId);
+    if (current?.kind === "analysis") {
+      const job = this.analyses.transition(id, "failed", { error: publicError });
+      this.notifier.notify(job.conversationId);
+    } else {
+      const result = this.jobs.transition(id, "failed", { error: publicError });
+      this.notifier.notify(result.job.conversationId);
+    }
   }
 
   private isTerminal(id: string): boolean {
     const job = this.jobs.get(id);
     return !job || ["completed", "failed", "cancelled"].includes(job.status);
+  }
+
+  private isAnalysisTerminal(id: string): boolean {
+    const job = this.analyses.get(id);
+    return !job || ["completed", "failed", "cancelled"].includes(job.status);
+  }
+
+  private cancelAnalysisIfRequested(id: string): boolean {
+    const job = this.analyses.get(id);
+    if (!job || ["completed", "failed", "cancelled"].includes(job.status)) {
+      return true;
+    }
+    if (!job.cancelRequestedAt) return false;
+    this.transitionAnalysis(id, "cancelled");
+    return true;
   }
 
   private cancelIfRequested(id: string): boolean {

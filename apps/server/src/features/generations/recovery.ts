@@ -1,4 +1,8 @@
-import { JobRepository, type AppDatabase } from "@music-creator/database";
+import {
+  AnalysisRepository,
+  JobRepository,
+  type AppDatabase,
+} from "@music-creator/database";
 import { DomainError } from "@music-creator/domain";
 import {
   noopDiagnosticLogger,
@@ -13,12 +17,18 @@ export async function recoverInterruptedJobs(
   logger: DiagnosticLogger = noopDiagnosticLogger,
 ): Promise<number> {
   const jobs = new JobRepository(database);
-  const interrupted = jobs.interrupted();
+  const analyses = new AnalysisRepository(database);
+  const interrupted = [
+    ...jobs.interrupted(),
+    ...analyses.interrupted(),
+  ].sort((left, right) => left.createdAt - right.createdAt);
   for (const job of interrupted) {
     const { status: _status, ...error } = toPublicGenerationError(
       new DomainError(
         "APPLICATION_RESTARTED",
-        "The application restarted while this generation was running.",
+        job.kind === "analysis"
+          ? "The application restarted while this audio was being analysed."
+          : "The application restarted while this generation was running.",
         { jobId: job.id, stage: job.stage },
       ),
     );
@@ -31,9 +41,11 @@ export async function recoverInterruptedJobs(
         context: { stage: job.stage },
       })
       .catch(() => undefined);
-    jobs.transition(job.id, "failed", {
-      error,
-    });
+    if (job.kind === "analysis") {
+      analyses.transition(job.id, "failed", { error });
+    } else {
+      jobs.transition(job.id, "failed", { error });
+    }
     notifier.notify(job.conversationId);
   }
   return interrupted.length;

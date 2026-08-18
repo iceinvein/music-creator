@@ -57,6 +57,7 @@ export function assistantStreamingMessageFixture(): Message {
 export function jobFixture(overrides: Partial<JobSummary> = {}): JobSummary {
   return {
     id: jobId,
+    kind: "generation",
     conversationId,
     assistantMessageId: assistantStreamingMessageFixture().id,
     status: "queued",

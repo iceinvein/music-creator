@@ -3,10 +3,12 @@ import type {
   GenerationMode,
   GenerationQuality,
   GenerationRequest,
+  Reference,
 } from "@music-creator/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
+  ScanSearch,
   SlidersHorizontal,
   Square,
   TriangleAlert,
@@ -24,7 +26,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { GenerationPanel } from "./generation-panel";
-import { generationModeCopy, ModeSelector } from "./mode-selector";
+import {
+  generationModeCopy,
+  ModeSelector,
+  type ComposerMode,
+} from "./mode-selector";
 import {
   SampleAttachment,
   type SampleUploadState,
@@ -41,11 +47,12 @@ export type LyricsMode = "none" | "written" | "automatic";
 
 export interface GenerationDraft {
   prompt: string;
-  mode: GenerationMode;
+  mode: ComposerMode;
   composition: CompositionType;
   durationPreset: DurationPreset;
   durationSeconds: number;
   sample?: File;
+  existingReference?: Reference;
   permissionConfirmed: boolean;
   bpm: string;
   key: string;
@@ -61,7 +68,7 @@ export interface GenerationDraft {
 
 export interface GenerationDraftPrefill {
   prompt?: string;
-  mode?: GenerationMode;
+  mode?: ComposerMode;
   composition?: CompositionType;
   durationPreset?: DurationPreset;
   durationSeconds?: number;
@@ -70,6 +77,7 @@ export interface GenerationDraftPrefill {
   timeSignature?: string;
   seed?: string;
   modelId?: string;
+  existingReference?: Reference;
 }
 
 export type GenerationDraftField =
@@ -101,11 +109,13 @@ export type GenerationValidationErrors = Partial<
 
 type DraftAction =
   | { type: "prompt"; value: string }
-  | { type: "mode"; value: GenerationMode }
+  | { type: "mode"; value: ComposerMode }
   | { type: "composition"; value: CompositionType }
   | { type: "duration"; value: DurationPreset }
   | { type: "custom-duration"; value: number }
   | { type: "sample"; value: File | undefined }
+  | { type: "existing-reference"; value: Reference | undefined }
+  | { type: "reset"; value: GenerationDraftPrefill }
   | { type: "permission"; value: boolean }
   | {
       type: "field";
@@ -152,9 +162,23 @@ function draftFromNavigation(state: unknown): GenerationDraftPrefill | undefined
   const mode = value.mode;
   const composition = value.composition;
   const preset = value.durationPreset;
+  const reference = value.existingReference;
+  const validReference =
+    reference &&
+    typeof reference === "object" &&
+    typeof (reference as Record<string, unknown>).id === "string" &&
+    typeof (reference as Record<string, unknown>).originalName === "string" &&
+    typeof (reference as Record<string, unknown>).mimeType === "string" &&
+    typeof (reference as Record<string, unknown>).durationSeconds === "number" &&
+    typeof (reference as Record<string, unknown>).createdAt === "number"
+      ? (reference as Reference)
+      : undefined;
   return {
     ...(typeof value.prompt === "string" ? { prompt: value.prompt } : {}),
-    ...(mode === "create" || mode === "inspired" || mode === "remix"
+    ...(mode === "create" ||
+    mode === "inspired" ||
+    mode === "remix" ||
+    mode === "describe"
       ? { mode }
       : {}),
     ...(composition === "instrumental" || composition === "song"
@@ -179,6 +203,7 @@ function draftFromNavigation(state: unknown): GenerationDraftPrefill | undefined
       : {}),
     ...(typeof value.seed === "string" ? { seed: value.seed } : {}),
     ...(typeof value.modelId === "string" ? { modelId: value.modelId } : {}),
+    ...(validReference ? { existingReference: validReference } : {}),
   };
 }
 
@@ -208,12 +233,27 @@ function draftReducer(
         const { sample: _sample, ...draftWithoutSample } = state;
         return { ...draftWithoutSample, permissionConfirmed: false };
       }
+      const { existingReference: _reference, ...draftWithoutReference } = state;
       return {
-        ...state,
+        ...draftWithoutReference,
         sample: action.value,
         mode: state.mode === "create" ? "inspired" : state.mode,
       };
     }
+    case "existing-reference": {
+      if (!action.value) {
+        const { existingReference: _reference, ...draftWithoutReference } = state;
+        return { ...draftWithoutReference, permissionConfirmed: false };
+      }
+      const { sample: _sample, ...draftWithoutSample } = state;
+      return {
+        ...draftWithoutSample,
+        existingReference: action.value,
+        permissionConfirmed: true,
+      };
+    }
+    case "reset":
+      return { ...initialDraft, ...action.value };
     case "permission":
       return { ...state, permissionConfirmed: action.value };
     case "field":
@@ -241,23 +281,32 @@ function supportedSample(file: File): boolean {
 function validateDraft(draft: GenerationDraft): GenerationValidationErrors {
   const errors: GenerationValidationErrors = {};
   const prompt = draft.prompt.trim();
-  if (prompt.length === 0) {
+  if (draft.mode !== "describe" && prompt.length === 0) {
     errors.prompt = "Describe the track you want to create.";
+  } else if (draft.mode === "describe" && prompt.length > 500) {
+    errors.prompt = "Keep the analysis request under 500 characters.";
   } else if (prompt.length > 2_000) {
     errors.prompt = "Keep the track description under 2,000 characters.";
   }
   if (
-    !Number.isSafeInteger(draft.durationSeconds) ||
-    draft.durationSeconds < 10 ||
-    draft.durationSeconds > 600
+    draft.mode !== "describe" &&
+    (!Number.isSafeInteger(draft.durationSeconds) ||
+      draft.durationSeconds < 10 ||
+      draft.durationSeconds > 600)
   ) {
     errors.durationSeconds = "Duration must be between 10 and 600 seconds.";
   }
-  if (draft.mode !== "create" && !draft.sample) {
+  if (
+    draft.mode !== "create" &&
+    !draft.sample &&
+    !draft.existingReference
+  ) {
     errors.sample =
       draft.mode === "inspired"
         ? "Add a reference sample for Inspired By mode."
-        : "Add source audio for Remix mode.";
+        : draft.mode === "remix"
+          ? "Add source audio for Remix mode."
+          : "Attach the audio you want described.";
   }
   if (draft.sample) {
     if (draft.sample.size === 0) {
@@ -268,28 +317,31 @@ function validateDraft(draft: GenerationDraft): GenerationValidationErrors {
       errors.sample = "Reference audio must be 500 MB or smaller.";
     }
     if (!draft.permissionConfirmed) {
-      errors.permission = "Confirm that you have permission to use this audio.";
+      errors.permission =
+        draft.mode === "describe"
+          ? "Confirm that you have permission to analyze this audio."
+          : "Confirm that you have permission to use this audio.";
     }
   }
-  if (
+  if (draft.mode !== "describe" &&
     draft.bpm.length > 0 &&
     optionalInteger(draft.bpm, 30, 300) === undefined
   ) {
     errors.bpm = "BPM must be a whole number from 30 to 300.";
   }
-  if (draft.key.trim().length > 32) {
+  if (draft.mode !== "describe" && draft.key.trim().length > 32) {
     errors.key = "Keep the key under 32 characters.";
   }
-  if (
+  if (draft.mode !== "describe" &&
     draft.language.length > 0 &&
     (draft.language.trim().length < 2 || draft.language.trim().length > 32)
   ) {
     errors.language = "Choose a supported vocal language.";
   }
-  if (draft.lyrics.length > 20_000) {
+  if (draft.mode !== "describe" && draft.lyrics.length > 20_000) {
     errors.lyrics = "Keep lyrics under 20,000 characters.";
   }
-  if (
+  if (draft.mode !== "describe" &&
     draft.seed.length > 0 &&
     optionalInteger(draft.seed, 0, Number.MAX_SAFE_INTEGER) === undefined
   ) {
@@ -311,6 +363,10 @@ function generationRequest(
   conversationId: string,
   referenceId?: string,
 ): GenerationRequest {
+  if (draft.mode === "describe") {
+    throw new Error("Describe mode does not create a generation request.");
+  }
+  const mode: GenerationMode = draft.mode;
   const bpm = optionalInteger(draft.bpm, 30, 300);
   const seed = optionalInteger(draft.seed, 0, Number.MAX_SAFE_INTEGER);
   const song = draft.composition === "song";
@@ -318,10 +374,10 @@ function generationRequest(
   return {
     conversationId,
     prompt: draft.prompt.trim(),
-    mode: draft.mode,
+    mode,
     composition: draft.composition,
     durationSeconds: draft.durationSeconds,
-    ...(draft.mode === "create" || !referenceId ? {} : { referenceId }),
+    ...(mode === "create" || !referenceId ? {} : { referenceId }),
     ...(song ? { lyricsMode: draft.lyricsMode } : {}),
     ...(writtenLyrics && draft.lyrics.length > 0
       ? { lyrics: draft.lyrics }
@@ -331,7 +387,7 @@ function generationRequest(
     ...(draft.key.trim() ? { key: draft.key.trim() } : {}),
     ...(draft.timeSignature ? { timeSignature: draft.timeSignature } : {}),
     ...(seed === undefined ? {} : { seed }),
-    ...(draft.mode === "remix"
+    ...(mode === "remix"
       ? { sourceInfluence: draft.sourceInfluence }
       : {}),
     quality: draft.quality,
@@ -356,6 +412,13 @@ export function GenerationComposer({
     typeof location.state.activeJobId === "string"
       ? location.state.activeJobId
       : undefined;
+  const jobKindFromNavigation =
+    location.state &&
+    typeof location.state === "object" &&
+    "activeJobKind" in location.state &&
+    location.state.activeJobKind === "analysis"
+      ? "analysis"
+      : "generation";
   const [draft, dispatch] = useReducer(draftReducer, {
     ...initialDraft,
     ...navigationDraft,
@@ -367,9 +430,14 @@ export function GenerationComposer({
   const [activeJobId, setActiveJobId] = useState<string | undefined>(
     jobFromNavigation,
   );
+  const [activeJobKind, setActiveJobKind] = useState<
+    "generation" | "analysis"
+  >(jobKindFromNavigation);
   const [uploadState, setUploadState] = useState<SampleUploadState>("idle");
+  const [draftAnnouncement, setDraftAnnouncement] = useState("");
   const createdConversationId = useRef<string | undefined>(undefined);
   const advancedControls = useRef<HTMLButtonElement>(null);
+  const promptInput = useRef<HTMLTextAreaElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -386,6 +454,19 @@ export function GenerationComposer({
     navigate,
     terminalJobIds,
   ]);
+
+  useEffect(() => {
+    if (!navigationDraft) return;
+    dispatch({ type: "reset", value: navigationDraft });
+    setErrors({});
+    setUploadState("idle");
+    setDraftAnnouncement(
+      navigationDraft.mode === "remix"
+        ? "Remix setup loaded from the audio description."
+        : "Create setup loaded from the audio description.",
+    );
+    promptInput.current?.focus({ preventScroll: false });
+  }, [location.key]);
 
   const change = (action: DraftAction) => {
     dispatch(action);
@@ -408,7 +489,12 @@ export function GenerationComposer({
         conversationId ?? createdConversationId.current;
       if (!targetConversationId) {
         const conversation = await apiClient.createConversation({
-          title: conversationTitle(draft.prompt),
+          title: conversationTitle(
+            draft.prompt ||
+              draft.sample?.name ||
+              draft.existingReference?.originalName ||
+              "Describe a track",
+          ),
         });
         targetConversationId = conversation.id;
         createdConversationId.current = conversation.id;
@@ -417,7 +503,7 @@ export function GenerationComposer({
         });
       }
 
-      let referenceId: string | undefined;
+      let referenceId = draft.existingReference?.id;
       if (draft.mode !== "create" && draft.sample) {
         setUploadState("uploading");
         const reference = await apiClient.uploadReference(draft.sample);
@@ -425,17 +511,32 @@ export function GenerationComposer({
         setUploadState("uploaded");
       }
 
-      const created = await apiClient.createGeneration(
-        generationRequest(draft, targetConversationId, referenceId),
-      );
+      const created =
+        draft.mode === "describe"
+          ? await apiClient.createAnalysis({
+              conversationId: targetConversationId,
+              referenceId: referenceId!,
+              ...(draft.prompt.trim()
+                ? { question: draft.prompt.trim() }
+                : {}),
+              engineId: "ace-step",
+              modelId: draft.modelId,
+            })
+          : await apiClient.createGeneration(
+              generationRequest(draft, targetConversationId, referenceId),
+            );
       setActiveJobId(created.job.id);
+      setActiveJobKind(created.job.kind);
       void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.conversation(targetConversationId),
       });
       if (!conversationId) {
         navigate(`/chat/${targetConversationId}`, {
-          state: { activeJobId: created.job.id },
+          state: {
+            activeJobId: created.job.id,
+            activeJobKind: created.job.kind,
+          },
         });
       }
     } catch (error) {
@@ -444,7 +545,9 @@ export function GenerationComposer({
         submit:
           error instanceof ApiError
             ? error.message
-            : "The generation could not be started.",
+            : draft.mode === "describe"
+              ? "The audio analysis could not be started."
+              : "The generation could not be started.",
       });
     } finally {
       setSubmitting(false);
@@ -456,7 +559,11 @@ export function GenerationComposer({
     setCancelling(true);
     setErrors({});
     try {
-      await apiClient.cancelGeneration(activeJobId);
+      if (activeJobKind === "analysis") {
+        await apiClient.cancelAnalysis(activeJobId);
+      } else {
+        await apiClient.cancelGeneration(activeJobId);
+      }
       setActiveJobId(undefined);
       const targetConversationId =
         conversationId ?? createdConversationId.current;
@@ -473,7 +580,9 @@ export function GenerationComposer({
         submit:
           error instanceof ApiError
             ? error.message
-            : "The generation could not be cancelled.",
+            : activeJobKind === "analysis"
+              ? "The audio analysis could not be cancelled."
+              : "The generation could not be cancelled.",
       });
     } finally {
       setCancelling(false);
@@ -489,20 +598,34 @@ export function GenerationComposer({
         onSubmit={submit}
       >
         <label htmlFor="track-prompt" className="sr-only">
-          Track description
+          {draft.mode === "describe"
+            ? "Analysis request"
+            : "Track description"}
         </label>
         <textarea
+          ref={promptInput}
           id="track-prompt"
           rows={3}
-          maxLength={2_000}
-          aria-label="Track description"
+          maxLength={draft.mode === "describe" ? 500 : 2_000}
+          aria-label={
+            draft.mode === "describe" ? "Analysis request" : "Track description"
+          }
           aria-invalid={errors.prompt ? true : undefined}
           value={draft.prompt}
-          placeholder="Nocturnal UK garage, clipped drums, distant vocal fragments…"
+          placeholder={
+            draft.mode === "describe"
+              ? "Attach a track and I’ll describe what I hear…"
+              : "Nocturnal UK garage, clipped drums, distant vocal fragments…"
+          }
           onChange={(event) =>
             change({ type: "prompt", value: event.currentTarget.value })
           }
         />
+        {draftAnnouncement ? (
+          <p className="sr-only" role="status" aria-live="polite">
+            {draftAnnouncement}
+          </p>
+        ) : null}
         {errors.prompt ? (
           <p className="composer-error" role="alert">
             {errors.prompt}
@@ -510,23 +633,35 @@ export function GenerationComposer({
         ) : null}
 
         <div className={`mode-signal mode-signal--${draft.mode}`}>
-          <span>{draft.mode === "inspired" ? "Inspired by" : draft.mode}</span>
+          <span>
+            {draft.mode === "inspired"
+              ? "Inspired by"
+              : draft.mode === "describe"
+                ? "Audio analysis"
+                : draft.mode}
+          </span>
           <p>{generationModeCopy[draft.mode]}</p>
         </div>
 
         <SampleAttachment
           mode={draft.mode}
           file={draft.sample}
+          {...(draft.existingReference
+            ? { existingReference: draft.existingReference }
+            : {})}
           permissionConfirmed={draft.permissionConfirmed}
           uploadState={uploadState}
           error={errors.sample ?? errors.permission}
           onFile={(file) => change({ type: "sample", value: file })}
+          onExistingReferenceClear={() =>
+            change({ type: "existing-reference", value: undefined })
+          }
           onPermissionChange={(confirmed) =>
             change({ type: "permission", value: confirmed })
           }
         />
 
-        {draft.durationPreset === "custom" ? (
+        {draft.mode !== "describe" && draft.durationPreset === "custom" ? (
           <label className="custom-duration">
             <span>Duration in seconds</span>
             <input
@@ -548,7 +683,7 @@ export function GenerationComposer({
           </label>
         ) : null}
 
-        {draft.durationSeconds > 60 ? (
+        {draft.mode !== "describe" && draft.durationSeconds > 60 ? (
           <div className="composer-duration-advisory" role="note">
             <TriangleAlert aria-hidden="true" />
             <p>
@@ -567,7 +702,9 @@ export function GenerationComposer({
               value={draft.mode}
               onChange={(mode) => change({ type: "mode", value: mode })}
             />
-            <Select
+            {draft.mode !== "describe" ? (
+              <>
+                <Select
               value={draft.durationPreset}
               onValueChange={(value) => {
                 if (value) {
@@ -593,8 +730,8 @@ export function GenerationComposer({
                   ),
                 )}
               </SelectContent>
-            </Select>
-            <Select
+                </Select>
+                <Select
               value={draft.composition}
               onValueChange={(value) => {
                 if (value) {
@@ -620,16 +757,18 @@ export function GenerationComposer({
                 <SelectItem value="instrumental">Instrumental</SelectItem>
                 <SelectItem value="song">Song</SelectItem>
               </SelectContent>
-            </Select>
-            <button
-              ref={advancedControls}
-              type="button"
-              className="composer-chip"
-              aria-label="Advanced controls"
-              onClick={() => setPanelOpen(true)}
-            >
-              <SlidersHorizontal aria-hidden="true" /> Controls
-            </button>
+                </Select>
+                <button
+                  ref={advancedControls}
+                  type="button"
+                  className="composer-chip"
+                  aria-label="Advanced controls"
+                  onClick={() => setPanelOpen(true)}
+                >
+                  <SlidersHorizontal aria-hidden="true" /> Controls
+                </button>
+              </>
+            ) : null}
           </div>
 
           {activeJobId ? (
@@ -651,10 +790,20 @@ export function GenerationComposer({
               size="sm"
               className="composer-submit"
               disabled={submitting}
-              aria-label="Generate"
+              aria-label={draft.mode === "describe" ? "Describe track" : "Generate"}
             >
-              <ArrowUp aria-hidden="true" />
-              {submitting ? "Starting" : "Generate"}
+              {draft.mode === "describe" ? (
+                <ScanSearch aria-hidden="true" />
+              ) : (
+                <ArrowUp aria-hidden="true" />
+              )}
+              {submitting
+                ? draft.mode === "describe"
+                  ? "Listening"
+                  : "Starting"
+                : draft.mode === "describe"
+                  ? "Describe"
+                  : "Generate"}
             </Button>
           )}
         </div>
@@ -666,20 +815,22 @@ export function GenerationComposer({
         ) : null}
       </form>
 
-      <GenerationPanel
-        open={panelOpen}
-        draft={draft}
-        errors={errors}
-        onOpenChange={(open) => {
-          setPanelOpen(open);
-          if (!open) {
-            requestAnimationFrame(() => advancedControls.current?.focus());
+      {draft.mode === "describe" ? null : (
+        <GenerationPanel
+          open={panelOpen}
+          draft={draft}
+          errors={errors}
+          onOpenChange={(open) => {
+            setPanelOpen(open);
+            if (!open) {
+              requestAnimationFrame(() => advancedControls.current?.focus());
+            }
+          }}
+          onFieldChange={(field, value) =>
+            change({ type: "field", field, value })
           }
-        }}
-        onFieldChange={(field, value) =>
-          change({ type: "field", field, value })
-        }
-      />
+        />
+      )}
     </>
   );
 }

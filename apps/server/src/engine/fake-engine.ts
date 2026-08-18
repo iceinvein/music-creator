@@ -2,6 +2,8 @@ import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DomainError } from "@music-creator/domain";
 import type {
+  EngineAudioAnalysisRequest,
+  EngineAudioAnalysisStatus,
   EngineCapabilities,
   EngineCompositionPlan,
   EngineGenerationRequest,
@@ -16,6 +18,12 @@ interface FakeJob {
   plan: EngineCompositionPlan;
   cancelled: boolean;
   outputPath: string;
+}
+
+interface FakeAnalysisJob {
+  polls: number;
+  request: EngineAudioAnalysisRequest;
+  cancelled: boolean;
 }
 
 export interface FakeMusicEngineOptions {
@@ -56,6 +64,7 @@ function silentWav(): Uint8Array {
 
 export class FakeMusicEngine implements MusicEngine {
   private readonly jobs = new Map<string, FakeJob>();
+  private readonly analysisJobs = new Map<string, FakeAnalysisJob>();
   private readonly outputDirectory: string;
   private pollsBeforeCompletion: number;
   private readonly healthDelayMs: number;
@@ -183,8 +192,60 @@ export class FakeMusicEngine implements MusicEngine {
     };
   }
 
+  async analyse(
+    request: EngineAudioAnalysisRequest,
+    signal?: AbortSignal,
+  ): Promise<{ engineJobId: string }> {
+    signal?.throwIfAborted();
+    const engineJobId = Bun.randomUUIDv7();
+    this.analysisJobs.set(engineJobId, {
+      polls: 0,
+      request,
+      cancelled: false,
+    });
+    return { engineJobId };
+  }
+
+  async analysisStatus(
+    engineJobId: string,
+    signal?: AbortSignal,
+  ): Promise<EngineAudioAnalysisStatus> {
+    signal?.throwIfAborted();
+    const job = this.analysisJobs.get(engineJobId);
+    if (!job) {
+      throw new DomainError("ENGINE_JOB_NOT_FOUND", "Fake engine job not found.");
+    }
+    if (job.cancelled) {
+      return {
+        state: "failed",
+        code: "ENGINE_JOB_CANCELLED",
+        message: "Audio analysis was cancelled.",
+      };
+    }
+    if (this.failure) return { state: "failed", ...this.failure };
+    job.polls += 1;
+    if (job.polls <= this.pollsBeforeCompletion) {
+      return {
+        state: "analysing",
+        progress: job.polls / (this.pollsBeforeCompletion + 1),
+      };
+    }
+    return {
+      state: "completed",
+      result: {
+        caption: "Warm electronic groove with a steady pulse and layered synth textures.",
+        genres: ["electronic", "downtempo"],
+        durationSeconds: 30,
+        bpm: 118,
+        key: "A minor",
+        timeSignature: "4",
+        language: "en",
+      },
+    };
+  }
+
   async cancel(engineJobId: string): Promise<"cancelled"> {
-    const job = this.jobs.get(engineJobId);
+    const job = this.jobs.get(engineJobId) ?? this.analysisJobs.get(engineJobId);
     if (!job) {
       throw new DomainError("ENGINE_JOB_NOT_FOUND", "Fake engine job not found.");
     }

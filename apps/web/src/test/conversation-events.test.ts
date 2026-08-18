@@ -168,6 +168,51 @@ describe("conversation event reducer", () => {
     });
     expect(cancelled.jobs[jobId]?.status).toBe("cancelled");
   });
+
+  it("retains a completed audio analysis on its conversation job", () => {
+    const analysis = {
+      caption: "Warm downtempo electronica with hazy synth layers.",
+      genres: ["electronic", "downtempo"],
+      durationSeconds: 64,
+      bpm: 118,
+      key: "A minor",
+      timeSignature: "4",
+    };
+    const queued = reduceConversationEvent(
+      initialConversationStreamState,
+      generationEvent({
+        sequence: 1,
+        type: "job.queued",
+        payload: {
+          job: jobFixture({
+            kind: "analysis",
+            userMessageId: "018ff95e-0f1f-7ba0-a453-d92a96987d91",
+            reference: {
+              id: "018ff95e-0f1f-7ba0-a453-d92a96987d92",
+              originalName: "warm-groove.wav",
+              mimeType: "audio/wav",
+              durationSeconds: 64,
+              createdAt: 1_785_000_000_000,
+            },
+          }),
+        },
+      }),
+    );
+    const completed = reduceConversationEvent(
+      queued,
+      generationEvent({
+        sequence: 2,
+        type: "job.completed",
+        payload: { jobId, analysis },
+      }),
+    );
+
+    expect(completed.jobs[jobId]).toMatchObject({
+      kind: "analysis",
+      status: "completed",
+      analysis,
+    });
+  });
 });
 
 describe("conversation event connection", () => {

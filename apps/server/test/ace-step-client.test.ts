@@ -274,6 +274,76 @@ describe("AceStepEngine", () => {
     });
   });
 
+  it("submits source audio for local full analysis", async () => {
+    const calls: Array<{ path: string; body: unknown }> = [];
+    const outputDirectory = temporaryDirectory();
+    const sourcePath = join(outputDirectory, "attached.wav");
+    await Bun.write(sourcePath, "source audio");
+    const engine = new AceStepEngine({
+      baseUrl: "http://127.0.0.1:8001",
+      outputDirectory,
+      fetch: captureJsonFetch(
+        calls,
+        wrapper({ task_id: "analysis-1", status: "queued" }),
+      ),
+    });
+
+    await expect(
+      engine.analyse({ sourcePath, modelId: "acestep-v15-turbo" }),
+    ).resolves.toEqual({ engineJobId: "analysis-1" });
+    expect(calls[0]).toEqual({
+      path: "/release_task",
+      body: {
+        full_analysis_only: "true",
+        lm_backend: "pt",
+        model: "acestep-v15-turbo",
+        src_audio: { name: "attached.wav", size: 12 },
+      },
+    });
+  });
+
+  it("maps completed full analysis without retaining audio codes", async () => {
+    const engine = new AceStepEngine({
+      baseUrl: "http://127.0.0.1:8001",
+      outputDirectory: temporaryDirectory(),
+      fetch: async () =>
+        Response.json(
+          wrapper([
+            {
+              task_id: "analysis-2",
+              status: 1,
+              result: JSON.stringify([
+                {
+                  status_message: "Full Hardware Analysis Success",
+                  prompt: "Warm downtempo electronica with hazy synth layers",
+                  genre: ["Electronic", "Downtempo"],
+                  bpm: "118",
+                  keyscale: "A minor",
+                  timesignature: "4",
+                  duration: 31.2,
+                  lyrics: "",
+                  language: "unknown",
+                  audio_codes: "<|audio_code_123|>",
+                },
+              ]),
+            },
+          ]),
+        ),
+    });
+
+    await expect(engine.analysisStatus("analysis-2")).resolves.toEqual({
+      state: "completed",
+      result: {
+        caption: "Warm downtempo electronica with hazy synth layers",
+        genres: ["Electronic", "Downtempo"],
+        durationSeconds: 31.2,
+        bpm: 118,
+        key: "A minor",
+        timeSignature: "4",
+      },
+    });
+  });
+
   it("preserves written lyrics and uses planned automatic lyrics", async () => {
     const calls: Array<{ path: string; body: unknown }> = [];
     const engine = new AceStepEngine({

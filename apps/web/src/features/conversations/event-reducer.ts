@@ -122,6 +122,7 @@ function placeholderJob(
     .at(-1);
   return {
     id: jobId,
+    kind: "generation",
     conversationId: event.conversationId,
     assistantMessageId: assistantMessage?.id ?? "",
     status,
@@ -177,6 +178,7 @@ function terminalJob(
     status,
     stage: status,
     ...(event.payload.error ? { error: event.payload.error } : {}),
+    ...(event.payload.analysis ? { analysis: event.payload.analysis } : {}),
   };
   const messagePatch: Partial<Message> = {
     status: status === "completed" ? "complete" : "failed",

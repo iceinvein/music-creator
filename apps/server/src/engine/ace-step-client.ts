@@ -3,6 +3,8 @@ import { DomainError } from "@music-creator/domain";
 import { z } from "zod";
 import type {
   EngineCapabilities,
+  EngineAudioAnalysisRequest,
+  EngineAudioAnalysisStatus,
   EngineCompositionPlan,
   EngineGenerationRequest,
   EngineHealth,
@@ -48,6 +50,35 @@ const completedResultSchema = z.array(
   z.object({
     file: z.string().min(1),
     metas: z.record(z.string(), z.unknown()).optional(),
+  }),
+);
+
+const optionalNumber = z.preprocess(
+  (value) =>
+    value === "" || value === null || value === undefined
+      ? undefined
+      : typeof value === "string"
+        ? Number(value)
+        : value,
+  z.number().finite().optional(),
+);
+
+const optionalText = z.preprocess(
+  (value) => (value === null || value === undefined ? undefined : String(value)),
+  z.string().optional(),
+);
+
+const analysisResultSchema = z.array(
+  z.object({
+    status_message: z.string().optional(),
+    prompt: z.string().default(""),
+    genre: z.union([z.string(), z.array(z.string())]).nullable().optional(),
+    bpm: optionalNumber,
+    keyscale: optionalText,
+    timesignature: optionalText,
+    duration: optionalNumber,
+    lyrics: optionalText,
+    language: optionalText,
   }),
 );
 
@@ -393,6 +424,111 @@ export class AceStepEngine implements MusicEngine {
       state: "completed",
       outputPath: this.resolveOutputPath(result.file),
       metadata: result.metas ?? {},
+    };
+  }
+
+  async analyse(
+    request: EngineAudioAnalysisRequest,
+    signal?: AbortSignal,
+  ): Promise<{ engineJobId: string }> {
+    if (!(await Bun.file(request.sourcePath).exists())) {
+      throw new DomainError(
+        "ENGINE_REQUEST_INVALID",
+        "The audio file selected for analysis could not be read.",
+      );
+    }
+
+    const form = new FormData();
+    form.set("full_analysis_only", "true");
+    form.set("lm_backend", "pt");
+    if (request.modelId) form.set("model", request.modelId);
+    form.set(
+      "src_audio",
+      new File([Bun.file(request.sourcePath)], basename(request.sourcePath)),
+    );
+    const result = await this.request(
+      "/release_task",
+      releaseResponseSchema,
+      { method: "POST", body: form },
+      signal,
+    );
+    return { engineJobId: result.task_id };
+  }
+
+  async analysisStatus(
+    engineJobId: string,
+    signal?: AbortSignal,
+  ): Promise<EngineAudioAnalysisStatus> {
+    const rows = await this.request(
+      "/query_result",
+      queryResponseSchema,
+      {
+        method: "POST",
+        body: JSON.stringify({ task_id_list: [engineJobId] }),
+      },
+      signal,
+    );
+    const job = rows.find((row) => row.task_id === engineJobId);
+    if (!job) {
+      throw new DomainError(
+        "ENGINE_RESPONSE_INVALID",
+        "ACE-Step did not return the requested analysis job.",
+      );
+    }
+    if (job.status === 0) {
+      return {
+        state: "analysing",
+        ...(job.progress === undefined ? {} : { progress: job.progress }),
+      };
+    }
+    if (job.status === 2) {
+      return {
+        state: "failed",
+        code: "ENGINE_ANALYSIS_FAILED",
+        message:
+          job.error ??
+          errorMessageFromResult(job.result) ??
+          "ACE-Step audio analysis failed.",
+      };
+    }
+
+    let parsed: z.infer<typeof analysisResultSchema>;
+    try {
+      parsed = analysisResultSchema.parse(JSON.parse(job.result ?? ""));
+    } catch {
+      throw new DomainError(
+        "ENGINE_RESPONSE_INVALID",
+        "ACE-Step returned a malformed audio analysis result.",
+      );
+    }
+    const result = parsed[0];
+    if (!result) {
+      throw new DomainError(
+        "ENGINE_RESPONSE_INVALID",
+        "ACE-Step returned an empty audio analysis result.",
+      );
+    }
+    const genres = Array.isArray(result.genre)
+      ? result.genre
+      : result.genre
+        ? result.genre.split(/[,;]\s*/u)
+        : [];
+    return {
+      state: "completed",
+      result: {
+        caption: result.prompt.trim() || "Audio analysis complete.",
+        genres: genres.map((genre) => genre.trim()).filter(Boolean),
+        durationSeconds: result.duration ?? 0,
+        ...(result.bpm === undefined ? {} : { bpm: result.bpm }),
+        ...(result.keyscale?.trim() ? { key: result.keyscale.trim() } : {}),
+        ...(result.timesignature?.trim()
+          ? { timeSignature: result.timesignature.trim() }
+          : {}),
+        ...(result.lyrics?.trim() ? { lyrics: result.lyrics.trim() } : {}),
+        ...(result.language?.trim() && result.language !== "unknown"
+          ? { language: result.language.trim() }
+          : {}),
+      },
     };
   }
 

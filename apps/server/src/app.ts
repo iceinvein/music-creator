@@ -5,6 +5,8 @@ import {
   type DiagnosticLogger,
 } from "./diagnostics/logger";
 import { createCatalogueRoutes } from "./features/catalogue/routes";
+import { createAnalysisRoutes } from "./features/analyses/routes";
+import { AnalysisService } from "./features/analyses/service";
 import { createConversationRoutes } from "./features/conversations/routes";
 import { AceStepEngine } from "./engine/ace-step-client";
 import type { MusicEngine } from "./engine/music-engine";
@@ -58,6 +60,11 @@ export function createApp(dependencies: AppDependencies) {
     engine,
     notifier: eventNotifier,
   });
+  const analysisService = new AnalysisService({
+    database: dependencies.database,
+    engine,
+    notifier: eventNotifier,
+  });
   const storageService = new StorageService({
     database: dependencies.database,
     paths,
@@ -71,6 +78,13 @@ export function createApp(dependencies: AppDependencies) {
       "/api",
       createGenerationRoutes(
         generationService,
+        dependencies.logger ?? noopDiagnosticLogger,
+      ),
+    )
+    .route(
+      "/api",
+      createAnalysisRoutes(
+        analysisService,
         dependencies.logger ?? noopDiagnosticLogger,
       ),
     )

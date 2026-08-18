@@ -25,6 +25,7 @@ const interruptedStatuses: JobStatus[] = [
 ];
 
 export interface GenerationJob extends JobSummary {
+  kind: "generation";
   request: GenerationRequest;
   engineId?: string;
   engineJobId?: string;
@@ -68,6 +69,7 @@ function toJob(row: typeof generationJobs.$inferSelect): GenerationJob {
 
   return {
     id: row.id,
+    kind: "generation",
     conversationId: row.conversationId,
     assistantMessageId: row.assistantMessageId,
     ...(row.attemptOfJobId ? { attemptOfJobId: row.attemptOfJobId } : {}),
@@ -104,6 +106,7 @@ function toEvent(
 function publicJob(job: GenerationJob): JobSummary {
   return {
     id: job.id,
+    kind: "generation",
     conversationId: job.conversationId,
     assistantMessageId: job.assistantMessageId,
     ...(job.attemptOfJobId ? { attemptOfJobId: job.attemptOfJobId } : {}),
@@ -147,6 +150,7 @@ export class JobRepository {
       };
       const job: GenerationJob = {
         id: Bun.randomUUIDv7(),
+        kind: "generation",
         conversationId: request.conversationId,
         assistantMessageId: assistantMessage.id,
         ...(options.attemptOfJobId
@@ -169,9 +173,11 @@ export class JobRepository {
           id: job.id,
           conversationId: job.conversationId,
           assistantMessageId: job.assistantMessageId,
+          userMessageId: userMessage?.id,
           attemptOfJobId: job.attemptOfJobId,
           status: job.status,
           stage: job.stage,
+          kind: "generation",
           mode: request.mode,
           requestJson: JSON.stringify(request),
           engineId: request.engineId,
@@ -236,7 +242,12 @@ export class JobRepository {
     const row = this.database
       .select()
       .from(generationJobs)
-      .where(eq(generationJobs.id, id))
+      .where(
+        and(
+          eq(generationJobs.id, id),
+          eq(generationJobs.kind, "generation"),
+        ),
+      )
       .get();
     return row ? toJob(row) : undefined;
   }
@@ -245,8 +256,27 @@ export class JobRepository {
     return this.database
       .select({ id: generationJobs.id })
       .from(generationJobs)
-      .where(eq(generationJobs.status, status))
+      .where(
+        and(
+          eq(generationJobs.status, status),
+          eq(generationJobs.kind, "generation"),
+        ),
+      )
       .all().length;
+  }
+
+  oldestQueuedCreatedAt(): number | undefined {
+    return this.database
+      .select({ createdAt: generationJobs.createdAt })
+      .from(generationJobs)
+      .where(
+        and(
+          eq(generationJobs.status, "queued"),
+          eq(generationJobs.kind, "generation"),
+        ),
+      )
+      .orderBy(asc(generationJobs.createdAt), asc(generationJobs.id))
+      .get()?.createdAt;
   }
 
   listEventsAfter(
@@ -274,7 +304,12 @@ export class JobRepository {
       const candidate = transaction
         .select()
         .from(generationJobs)
-        .where(eq(generationJobs.status, "queued"))
+        .where(
+          and(
+            eq(generationJobs.status, "queued"),
+            eq(generationJobs.kind, "generation"),
+          ),
+        )
         .orderBy(asc(generationJobs.createdAt), asc(generationJobs.id))
         .get();
       if (!candidate) return undefined;
@@ -494,7 +529,12 @@ export class JobRepository {
     return this.database
       .select()
       .from(generationJobs)
-      .where(inArray(generationJobs.status, interruptedStatuses))
+      .where(
+        and(
+          inArray(generationJobs.status, interruptedStatuses),
+          eq(generationJobs.kind, "generation"),
+        ),
+      )
       .orderBy(asc(generationJobs.createdAt))
       .all()
       .map(toJob);

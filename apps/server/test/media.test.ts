@@ -109,7 +109,7 @@ describe("FFmpeg media tools", () => {
     ]);
   });
 
-  it("builds normalisation and MP3 commands without a shell", async () => {
+  it("builds normalisation, excerpt, and MP3 commands without a shell", async () => {
     const invocations: ProcessInvocation[] = [];
     const runner: ProcessRunner = async (invocation) => {
       invocations.push(invocation);
@@ -118,6 +118,7 @@ describe("FFmpeg media tools", () => {
     const media = createMediaTools({ runner });
 
     await media.normaliseReference("input.m4a", "normalised.wav");
+    await media.createAnalysisExcerpt("long.wav", "excerpt.wav", 32.5, 60);
     await media.encodeMp3("master.wav", "playback.mp3");
 
     expect(invocations).toEqual([
@@ -137,6 +138,28 @@ describe("FFmpeg media tools", () => {
           "-c:a",
           "pcm_s16le",
           "normalised.wav",
+        ],
+      },
+      {
+        command: "ffmpeg",
+        arguments: [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-ss",
+          "32.5",
+          "-i",
+          "long.wav",
+          "-t",
+          "60",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-c:a",
+          "pcm_s16le",
+          "excerpt.wav",
         ],
       },
       {
