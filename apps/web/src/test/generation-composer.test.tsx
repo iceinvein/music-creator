@@ -548,6 +548,9 @@ describe("generation composer", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible(),
     );
+    expect(
+      screen.getByRole("textbox", { name: "Track description" }),
+    ).toHaveValue("");
     expect(rendered.router.state.location.pathname).toBe(
       `/chat/${conversationId}`,
     );
@@ -570,6 +573,23 @@ describe("generation composer", () => {
         screen.getByRole("button", { name: "Generate from audio" }),
       ).toBeVisible(),
     );
+  });
+
+  it("keeps the prompt when generation cannot be started", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.createGeneration).mockRejectedValue(
+      new Error("engine unavailable"),
+    );
+    renderApp(<GenerationComposer conversationId={conversationId} />);
+    const prompt = screen.getByRole("textbox", { name: "Track description" });
+    await user.type(prompt, "Warm tape soul with brushed drums");
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    expect(
+      await screen.findByText("The generation could not be started."),
+    ).toBeVisible();
+    expect(prompt).toHaveValue("Warm tape soul with brushed drums");
   });
 
   it("clears the cancel action when the active generation becomes terminal", async () => {

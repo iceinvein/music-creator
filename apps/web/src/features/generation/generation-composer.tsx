@@ -585,6 +585,10 @@ export function GenerationComposer({
             );
       setActiveJobId(created.job.id);
       setActiveJobKind(created.job.kind);
+      if (action === "generate") {
+        dispatch({ type: "prompt", value: "" });
+        setDraftAnnouncement("Generation started. Track description cleared.");
+      }
       void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.conversation(targetConversationId),
