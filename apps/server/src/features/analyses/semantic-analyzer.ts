@@ -290,6 +290,131 @@ function indefiniteArticle(value: string) {
   return /^[aeiou]/iu.test(value) ? "An" : "A";
 }
 
+function pulseCharacter(moods: string[]) {
+  if (
+    moods.some((mood) =>
+      ["calm", "meditative", "relaxing", "slow", "soft"].includes(mood),
+    )
+  ) {
+    return "unhurried";
+  }
+  if (
+    moods.some((mood) =>
+      ["energetic", "fast", "heavy", "powerful", "upbeat"].includes(mood),
+    )
+  ) {
+    return "driving";
+  }
+  return "steady";
+}
+
+function creativeInstrumentPalette(
+  instruments: string[],
+  genres: string[],
+  moods: string[],
+) {
+  const guitarDriven = genres.some((genre) =>
+    /(?:rock|metal|punk|grunge)/u.test(genre),
+  );
+  const forceful = moods.some((mood) =>
+    ["energetic", "fast", "heavy", "powerful", "upbeat"].includes(mood),
+  );
+  const restrained = moods.some((mood) =>
+    ["calm", "meditative", "relaxing", "slow", "soft"].includes(mood),
+  );
+  const dark = moods.includes("dark");
+  const priority = [
+    "electric guitar",
+    "guitar",
+    "drums",
+    "bass",
+    "synthesizer",
+  ];
+  const ordered = guitarDriven
+    ? [...instruments].sort((left, right) => {
+        const leftPriority = priority.indexOf(left);
+        const rightPriority = priority.indexOf(right);
+        return (
+          (leftPriority < 0 ? priority.length : leftPriority) -
+          (rightPriority < 0 ? priority.length : rightPriority)
+        );
+      })
+    : instruments;
+  return ordered.map((instrument) => {
+    if (instrument === "electric guitar" && guitarDriven) {
+      return "distorted electric-guitar riffs";
+    }
+    if (instrument === "drums") {
+      if (forceful) return "driving drums";
+      if (restrained) return "restrained drums";
+    }
+    if (instrument === "bass") {
+      return forceful || dark ? "weighty bass" : "supportive bass";
+    }
+    if (instrument === "synthesizer") {
+      return dark ? "tense synthesizer layers" : "layered synthesizers";
+    }
+    if (instrument === "keyboard") return "textural keyboard layers";
+    if (instrument === "drum machine") return "programmed percussion";
+    return instrument;
+  });
+}
+
+function suggestedPrompts(
+  genres: string[],
+  instruments: string[],
+  moods: string[],
+  bpm: number,
+  key: string,
+) {
+  const mood = naturalList(moods);
+  const style = naturalList(genres);
+  const describedMood = mood
+    ? `${indefiniteArticle(mood).toLocaleLowerCase("en")} ${mood}`
+    : "";
+  const inspiredOpening =
+    mood && style
+      ? `Create an original track blending ${style} with ${describedMood} mood.`
+      : mood
+        ? `Create an original track with ${describedMood} mood.`
+        : `Create an original track in ${style}.`;
+  const remixCharacter =
+    mood && style
+      ? `${style} production with ${describedMood} mood`
+      : style
+        ? `${style} production`
+        : `production with ${describedMood} mood`;
+  const creativePalette = creativeInstrumentPalette(
+    instruments,
+    genres,
+    moods,
+  );
+  const palette =
+    instruments.length > 0
+      ? `Center the arrangement on ${naturalList(creativePalette)}.`
+      : "Build an arrangement that develops the reference's rhythmic and tonal palette.";
+  const remixPalette =
+    instruments.length > 0
+      ? `Bring ${naturalList(instruments)} to the front of the arrangement.`
+      : "Bring the reference's defining rhythmic and tonal elements forward.";
+  const pulse = `${pulseCharacter(moods)} ${Math.round(bpm)} BPM pulse in ${key}`;
+  return {
+    inspired: [
+      inspiredOpening,
+      palette,
+      `Keep a ${pulse}.`,
+      "Move from a focused opening into an escalating main section, a contrasting breakdown, and a decisive finish.",
+      "Use fresh melodies and rhythms while preserving the source's weight, momentum, and sonic texture.",
+    ].join(" "),
+    remix: [
+      `Rework the attached audio as a focused ${remixCharacter}.`,
+      remixPalette,
+      `Keep the ${pulse}.`,
+      "Preserve recognizable motifs and timing while reshaping the dynamics, section contrast, and finish.",
+    ].join(" "),
+  };
+}
+
 export function semanticAnalysisResult(
   worker: SemanticWorkerResult,
 ): AudioAnalysisResult {
@@ -313,6 +438,13 @@ export function semanticAnalysisResult(
     caption: `${indefiniteArticle(subject)} ${subject}${features}. It moves at approximately ${bpm} BPM in ${key}.`,
     genres,
     durationSeconds: worker.durationSeconds,
+    suggestedPrompts: suggestedPrompts(
+      genres,
+      instruments,
+      moods,
+      worker.bpm,
+      key,
+    ),
     bpm: worker.bpm,
     key,
   };

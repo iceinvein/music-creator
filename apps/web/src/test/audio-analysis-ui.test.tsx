@@ -49,6 +49,12 @@ const job: JobSummary = {
     caption: "Warm downtempo electronica with hazy synth layers.",
     genres: ["electronic", "downtempo"],
     durationSeconds: 64,
+    suggestedPrompts: {
+      inspired:
+        "Create an original instrumental with warm downtempo electronics and hazy synth layers.",
+      remix:
+        "Rework the attached audio with warm downtempo electronics and hazy synth layers.",
+    },
     bpm: 118,
     key: "A minor",
     timeSignature: "4",
@@ -92,7 +98,8 @@ describe("audio analysis conversation UI", () => {
       generationDraft: {
         mode: "inspired",
         composition: "instrumental",
-        prompt: "Warm downtempo electronica with hazy synth layers.",
+        prompt:
+          "Create an original instrumental with warm downtempo electronics and hazy synth layers.",
         existingReference: reference,
       },
     });
@@ -102,7 +109,8 @@ describe("audio analysis conversation UI", () => {
       generationDraft: {
         mode: "remix",
         composition: "instrumental",
-        prompt: "Warm downtempo electronica with hazy synth layers.",
+        prompt:
+          "Rework the attached audio with warm downtempo electronics and hazy synth layers.",
         existingReference: reference,
       },
     });
@@ -110,7 +118,7 @@ describe("audio analysis conversation UI", () => {
 
   it("labels detected vocal content as an estimate", async () => {
     const user = userEvent.setup();
-    renderApp(
+    const rendered = renderApp(
       <AudioAnalysisResult
         reference={reference}
         result={{
@@ -124,5 +132,15 @@ describe("audio analysis conversation UI", () => {
 
     await user.click(screen.getByText("Estimated vocals"));
     expect(screen.getByText("Signals glow across the road")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Create from this" }));
+    expect(rendered.router.state.location.state).toMatchObject({
+      generationDraft: {
+        mode: "inspired",
+        composition: "song",
+        prompt:
+          "Create an original track inspired by the attached reference. Use this analysis as the musical direction: A vocal electronic track. Develop fresh melodic and rhythmic ideas with an evolving arrangement, clear contrast, and a decisive finish. Preserve the source's overall energy and texture without copying its melody or structure.",
+      },
+    });
   });
 });

@@ -10,6 +10,10 @@ export interface AudioAnalysisResult {
   caption: string;
   genres: string[];
   durationSeconds: number;
+  suggestedPrompts?: {
+    inspired: string;
+    remix: string;
+  };
   bpm?: number | undefined;
   key?: string | undefined;
   timeSignature?: string | undefined;

@@ -32,6 +32,16 @@ function hasDetectedVocals(lyrics: string | undefined): boolean {
   ].includes(normalized);
 }
 
+function fallbackPrompt(
+  result: AudioAnalysisResult,
+  mode: "inspired" | "remix",
+) {
+  if (mode === "remix") {
+    return `Rework the attached audio using this analysis as direction: ${result.caption} Preserve its recognizable identity while strengthening the arrangement, dynamics, section contrast, and finish.`;
+  }
+  return `Create an original track inspired by the attached reference. Use this analysis as the musical direction: ${result.caption} Develop fresh melodic and rhythmic ideas with an evolving arrangement, clear contrast, and a decisive finish. Preserve the source's overall energy and texture without copying its melody or structure.`;
+}
+
 export function AudioAnalysisResult({
   result,
   reference,
@@ -43,10 +53,12 @@ export function AudioAnalysisResult({
   const location = useLocation();
   const vocalsDetected = hasDetectedVocals(result.lyrics);
   const continueWith = (mode: "inspired" | "remix") => {
+    const suggestedPrompt =
+      result.suggestedPrompts?.[mode] ?? fallbackPrompt(result, mode);
     navigate(location.pathname, {
       state: {
         generationDraft: {
-          prompt: result.caption,
+          prompt: suggestedPrompt,
           mode,
           composition: vocalsDetected ? "song" : "instrumental",
           durationPreset: "30",
