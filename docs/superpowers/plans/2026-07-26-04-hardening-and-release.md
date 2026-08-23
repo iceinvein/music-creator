@@ -72,7 +72,7 @@ docs/
 - Produces: `createDiagnosticId(): string`
 - Produces: consistent Retry, Models, Storage, and Copy details actions
 
-- [ ] **Step 1: Write failing public-error mapping tests**
+- [x] **Step 1: Write failing public-error mapping tests**
 
 Define `domainFailure(code)` in the test as:
 
@@ -101,17 +101,17 @@ it.each([
 });
 ```
 
-- [ ] **Step 2: Run the test and verify failure**
+- [x] **Step 2: Run the test and verify failure**
 
 Run: `bun test apps/server/test/recovery.test.ts`
 
 Expected: FAIL because diagnostic and mapping modules do not exist.
 
-- [ ] **Step 3: Implement structured local logging**
+- [x] **Step 3: Implement structured local logging**
 
 Write JSON lines to `data/logs/app.log` with timestamp, level, diagnostic ID, code, job ID, and bounded context. Redact prompts, lyrics, absolute user paths, and API tokens. Rotate when the file reaches 20 MB and keep five files.
 
-- [ ] **Step 4: Implement recovery UI**
+- [x] **Step 4: Implement recovery UI**
 
 Every failed generation must show:
 
@@ -125,11 +125,11 @@ Every failed generation must show:
 
 Use a polite ARIA live announcer for terminal state only. Do not announce every progress tick.
 
-- [ ] **Step 5: Add restart and worker-failure browser tests**
+- [x] **Step 5: Add restart and worker-failure browser tests**
 
 Use test-only fake-engine controls to fail the worker, restart the Bun server, reload the conversation, retry, and observe a completed replacement attempt linked to the original.
 
-- [ ] **Step 6: Verify and commit**
+- [x] **Step 6: Verify and commit**
 
 Run:
 
@@ -161,7 +161,7 @@ git commit -m "feat: harden generation recovery"
 - Produces: `GET /api/storage`
 - Produces: `POST /api/storage/empty-trash`
 
-- [ ] **Step 1: Write failing cleanup safety tests**
+- [x] **Step 1: Write failing cleanup safety tests**
 
 Define `seedTrack` and `seedTrashedTrack` in `apps/server/test/fixtures.ts`. Each helper must create media files inside a temporary managed root, insert a completed job and track row, and return the public track plus resolved test paths. `seedTrashedTrack(input)` calls `seedTrack({ ...input, trashed: true })`.
 
@@ -185,21 +185,21 @@ it("refuses any resolved path outside the data root", async () => {
 });
 ```
 
-- [ ] **Step 2: Run the test and verify failure**
+- [x] **Step 2: Run the test and verify failure**
 
 Run: `bun test apps/server/test/storage.test.ts`
 
 Expected: FAIL because the storage service does not exist.
 
-- [ ] **Step 3: Implement two-phase permanent deletion**
+- [x] **Step 3: Implement two-phase permanent deletion**
 
 Inside a transaction, mark selected trash rows as `deleting`. Resolve and validate every path. Remove only explicit files and then their empty track directory. Delete rows only after filesystem success. On partial failure, retain the row with `deletion_failed` and its diagnostic ID.
 
-- [ ] **Step 4: Implement storage summary and provenance display**
+- [x] **Step 4: Implement storage summary and provenance display**
 
 Return bytes for models, references, tracks, staging, logs, and trash. Track detail must state Create, Inspired By, or Remix; reference filename; prompt; model; seed; and generation time. Do not claim legal ownership.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -227,11 +227,11 @@ git commit -m "feat: add safe local storage management"
 - Produces: automated WCAG checks for primary routes
 - Produces: keyboard and reduced-motion browser coverage
 
-- [ ] **Step 1: Add failing axe checks**
+- [x] **Step 1: Add failing axe checks**
 
 Use `@axe-core/playwright` on new track, active generation, completed track, catalogue, track detail, Models, Settings, and trash. Fail on any serious or critical violation.
 
-- [ ] **Step 2: Add keyboard journey**
+- [x] **Step 2: Add keyboard journey**
 
 The browser test must:
 
@@ -244,11 +244,11 @@ The browser test must:
 7. Open and close track detail.
 8. Verify focus returns to the initiating control.
 
-- [ ] **Step 3: Add reduced-motion and mobile checks**
+- [x] **Step 3: Add reduced-motion and mobile checks**
 
 Emulate `prefers-reduced-motion: reduce` and assert that signal ribbon ambient animation, progress pulse scaling, and sheet spring motion are disabled. At 390 by 844 pixels, assert no horizontal overflow and no overlap between composer, content, and compact player.
 
-- [ ] **Step 4: Bound rendering and network work**
+- [x] **Step 4: Bound rendering and network work**
 
 Requirements:
 
@@ -260,7 +260,7 @@ Requirements:
 - Lazy-load catalogue detail and Models route bundles.
 - Keep the initial compressed web bundle below 300 KB excluding fonts.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -293,7 +293,7 @@ git commit -m "fix: improve accessibility and responsive behavior"
 - Produces: `bun run verify`
 - Produces: complete local setup and recovery documentation
 
-- [ ] **Step 1: Implement an opt-in real-engine smoke command**
+- [x] **Step 1: Implement an opt-in real-engine smoke command**
 
 Require `MUSIC_CREATOR_REAL_MODEL_TEST=1`; otherwise exit with:
 
@@ -312,7 +312,7 @@ When enabled:
 7. Record model, peak unified memory when available, elapsed time, and output paths.
 8. Leave outputs in a named smoke-test catalogue conversation.
 
-- [ ] **Step 2: Create the bounded verification script**
+- [x] **Step 2: Create the bounded verification script**
 
 `scripts/verify.sh` must use `set -euo pipefail` and run:
 
@@ -327,7 +327,7 @@ git diff --check
 
 The script must not run the real model smoke command.
 
-- [ ] **Step 3: Write local setup documentation**
+- [x] **Step 3: Write local setup documentation**
 
 `README.md` provides the shortest start path. `docs/local-setup.md` covers Bun, Python 3.12, `uv`, FFmpeg, model installation, MPS verification, data location, development commands, and production-local start commands.
 
@@ -335,7 +335,7 @@ The script must not run the real model smoke command.
 
 `docs/data-and-privacy.md` states exactly what remains local, when the installer accesses GitHub and model hosting, what provenance is stored, and how permanent deletion works.
 
-- [ ] **Step 4: Run automated release verification**
+- [x] **Step 4: Run automated release verification**
 
 Run:
 
@@ -346,7 +346,7 @@ git status --short
 
 Expected: every automated check passes and only intended documentation and script changes remain.
 
-- [ ] **Step 5: Run the real model smoke test on the target Mac**
+- [x] **Step 5: Run the real model smoke test on the target Mac**
 
 Run:
 
@@ -358,7 +358,7 @@ Expected: both 10-second MPS renders complete, produce valid WAV files, and writ
 
 If the 4B planner or XL model fails due to memory or unsupported MPS operations, run the setup benchmark, select its recommended smaller compatible pair, and rerun the same smoke command. Record the selected default in `docs/local-setup.md`.
 
-- [ ] **Step 6: Commit the local v1 release preparation**
+- [x] **Step 6: Commit the local v1 release preparation**
 
 ```bash
 git add README.md docs apps/server/src/scripts scripts package.json bun.lock

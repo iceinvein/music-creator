@@ -83,7 +83,7 @@ services/inference/
 - Produces: `extractWaveformPeaks(input: string, bins: number): Promise<number[]>`
 - Produces test helpers `runProcess(args: string[]): Promise<void>` and `sineWaveFile(name: string): Promise<File>`
 
-- [ ] **Step 1: Write failing managed-path tests**
+- [x] **Step 1: Write failing managed-path tests**
 
 ```ts
 import { describe, expect, it } from "bun:test";
@@ -107,7 +107,7 @@ describe("ManagedPaths", () => {
 });
 ```
 
-- [ ] **Step 2: Write the failing FFmpeg round-trip test**
+- [x] **Step 2: Write the failing FFmpeg round-trip test**
 
 Generate a one-second sine-wave WAV in the test with:
 
@@ -131,13 +131,13 @@ await runProcess([
 
 Assert that `probeAudio` reports approximately one second, two channels, and 48 kHz; `encodeMp3` creates a non-empty file; and `extractWaveformPeaks(path, 64)` returns exactly 64 values between 0 and 1.
 
-- [ ] **Step 3: Run tests and verify missing-module failures**
+- [x] **Step 3: Run tests and verify missing-module failures**
 
 Run: `bun test apps/server/test/media.test.ts`
 
 Expected: FAIL because the media modules do not exist.
 
-- [ ] **Step 4: Implement safe process execution and media functions**
+- [x] **Step 4: Implement safe process execution and media functions**
 
 Use `Bun.spawn` with argument arrays and no shell. Capture stderr, enforce exit code zero, and throw `DomainError("MEDIA_COMMAND_FAILED", ...)` with the command name and bounded stderr.
 
@@ -168,7 +168,7 @@ MP3 command:
 
 For peaks, stream mono 8 kHz `f32le` samples from FFmpeg, calculate the maximum absolute sample in each proportional bin, and normalise by the global maximum. Return zero-filled bins for silence.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -201,7 +201,7 @@ git commit -m "feat: add managed audio processing"
 - Produces: `GET /api/references/:id`
 - Consumes: `ManagedPaths`, audio probe, normalisation, and `ReferenceRepository`
 
-- [ ] **Step 1: Write the failing upload API test**
+- [x] **Step 1: Write the failing upload API test**
 
 ```ts
 it("stores an original and normalised reference", async () => {
@@ -226,13 +226,13 @@ it("stores an original and normalised reference", async () => {
 
 Also test missing file, unsupported file, empty file, and duplicate SHA-256. Duplicate content must share physical files while receiving a distinct attachment record.
 
-- [ ] **Step 2: Run the test and confirm a 404 or missing-module failure**
+- [x] **Step 2: Run the test and confirm a 404 or missing-module failure**
 
 Run: `bun test apps/server/test/references.test.ts`
 
 Expected: FAIL because the route is not registered.
 
-- [ ] **Step 3: Implement reference storage**
+- [x] **Step 3: Implement reference storage**
 
 Write uploads to a random staging filename, calculate SHA-256 with `Bun.CryptoHasher`, probe before moving, and enforce a 500 MB maximum. Move the original to `references/originals/<sha256>.<ext>` and the normalised copy to `references/normalised/<sha256>.wav`.
 
@@ -240,7 +240,7 @@ Accept WAV, MP3, M4A, AAC, and FLAC after FFprobe confirms an audio stream. Trea
 
 Return public metadata only. Do not return absolute file paths outside a test-only application factory.
 
-- [ ] **Step 4: Implement Hono routes and error translation**
+- [x] **Step 4: Implement Hono routes and error translation**
 
 Parse `await context.req.parseBody()`, require `body.file instanceof File`, and translate these domain codes:
 
@@ -253,7 +253,7 @@ const statusByCode = {
 } as const;
 ```
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -368,7 +368,7 @@ export interface MusicEngine {
 }
 ```
 
-- [ ] **Step 1: Write request-mapping tests with an injected fetch**
+- [x] **Step 1: Write request-mapping tests with an injected fetch**
 
 Define these local test helpers:
 
@@ -514,13 +514,13 @@ it("maps Remix to cover conditioning", async () => {
 
 Also test Create, written lyrics, automatic lyrics, API error wrappers, query status `0`, `1`, and `2`, and malformed responses.
 
-- [ ] **Step 2: Run the adapter tests and verify failure**
+- [x] **Step 2: Run the adapter tests and verify failure**
 
 Run: `bun test apps/server/test/ace-step-client.test.ts`
 
 Expected: FAIL because the engine modules do not exist.
 
-- [ ] **Step 3: Implement official API calls**
+- [x] **Step 3: Implement official API calls**
 
 Use:
 
@@ -533,11 +533,11 @@ Use:
 
 Parse the official response wrapper with Zod. Treat status `0` as running, `1` as completed, and `2` as failed. Never accept an audio path outside the configured ACE-Step output directory.
 
-- [ ] **Step 4: Implement deterministic fake generation**
+- [x] **Step 4: Implement deterministic fake generation**
 
 `FakeMusicEngine.plan` returns deterministic metadata and a readable summary. `generate` stores an in-memory job and returns immediately. `status` advances through generating and completed based on poll count. On completion it generates a short valid WAV with FFmpeg into the configured staging directory. Allow tests to configure failure and delay.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -571,7 +571,7 @@ git commit -m "feat: adapt ACE-Step generation API"
 - Produces: `AceStepProcessManager.start(): Promise<EngineHealth>`
 - Produces setup and model endpoints from the design specification
 
-- [ ] **Step 1: Create the pinned runtime manifest**
+- [x] **Step 1: Create the pinned runtime manifest**
 
 ```json
 {
@@ -585,7 +585,7 @@ git commit -m "feat: adapt ACE-Step generation API"
 }
 ```
 
-- [ ] **Step 2: Write failing command-plan tests**
+- [x] **Step 2: Write failing command-plan tests**
 
 Inject `CommandRunner` and assert that a clean install executes exact argument arrays:
 
@@ -599,11 +599,11 @@ expect(commands).toEqual([
 
 Assert that a mismatched commit fails with `MODEL_SOURCE_MISMATCH`. Assert that missing `git`, `uv`, `ffmpeg`, or `ffprobe` returns a named prerequisite failure.
 
-- [ ] **Step 3: Implement installation without a shell**
+- [x] **Step 3: Implement installation without a shell**
 
 Use `Bun.spawn` argument arrays. Stream bounded stdout and stderr lines into durable model-installation progress events. Install into `<data-root>/runtime/ace-step-v0.1.8`. Never delete an existing non-empty directory automatically.
 
-- [ ] **Step 4: Implement local process management**
+- [x] **Step 4: Implement local process management**
 
 Start:
 
@@ -617,7 +617,7 @@ Start:
 
 Set `ACESTEP_LM_BACKEND=pt`, configured model paths, and the managed output directory. Poll health with exponential backoff for up to 120 seconds. Capture logs under `data/logs/ace-step.log`. On Bun shutdown, send `SIGTERM`, wait five seconds, then use `SIGKILL` only for the child process if it has not exited.
 
-- [ ] **Step 5: Add setup routes**
+- [x] **Step 5: Add setup routes**
 
 Implement:
 
@@ -628,7 +628,7 @@ Implement:
 
 Return `409` when an install or benchmark is already running.
 
-- [ ] **Step 6: Verify and commit**
+- [x] **Step 6: Verify and commit**
 
 Run:
 
@@ -665,7 +665,7 @@ git commit -m "feat: manage local ACE-Step runtime"
 - Produces: `GET /api/conversations/:id/events`
 - Produces generation create, status, retry, and cancel routes
 
-- [ ] **Step 1: Write the failing generation API test**
+- [x] **Step 1: Write the failing generation API test**
 
 Create a conversation, enqueue a generation, and assert:
 
@@ -681,17 +681,17 @@ expect(await events.listAfter(conversationId, 0)).toHaveLength(2);
 
 The events must be `message.created` and `job.queued` with sequences 1 and 2.
 
-- [ ] **Step 2: Write the failing SSE replay test**
+- [x] **Step 2: Write the failing SSE replay test**
 
 Seed events with sequences 1 through 3. Request the event route with `Last-Event-ID: 1`. Read the first two SSE frames and assert IDs `2` and `3`, correct event names, JSON data, and a later heartbeat.
 
-- [ ] **Step 3: Run both tests and verify failure**
+- [x] **Step 3: Run both tests and verify failure**
 
 Run: `bun test apps/server/test/generations.test.ts apps/server/test/event-stream.test.ts`
 
 Expected: FAIL because generation routes and event streaming do not exist.
 
-- [ ] **Step 4: Implement transactional enqueue and routes**
+- [x] **Step 4: Implement transactional enqueue and routes**
 
 Implement:
 
@@ -703,7 +703,7 @@ Implement:
 
 Use Hono `streamSSE`. Replay database events after the last ID, subscribe to `EventNotifier`, and write heartbeats every 15 seconds. Unsubscribe through `stream.onAbort`.
 
-- [ ] **Step 5: Implement the single-concurrency runner**
+- [x] **Step 5: Implement the single-concurrency runner**
 
 The runner must:
 
@@ -723,7 +723,7 @@ Cancellation behavior:
 - Running jobs call `engine.cancel`.
 - If cancellation is unsupported, record `cancel_requested_at`, suppress catalogue finalisation, and mark cancelled when the engine finishes.
 
-- [ ] **Step 6: Implement restart recovery**
+- [x] **Step 6: Implement restart recovery**
 
 At startup:
 
@@ -733,7 +733,7 @@ At startup:
 - Preserve the request so Retry can create a new attempt linked through `attempt_of_job_id`.
 - Leave queued jobs queued.
 
-- [ ] **Step 7: Verify and commit**
+- [x] **Step 7: Verify and commit**
 
 Run:
 
@@ -765,7 +765,7 @@ git commit -m "feat: run durable streamed generation jobs"
 - Produces: `GET /api/tracks/:id/audio/:format`
 - Produces: `GET /api/tracks/:id/download/:format`
 
-- [ ] **Step 1: Write the failing finalisation and range tests**
+- [x] **Step 1: Write the failing finalisation and range tests**
 
 Finalisation assertions:
 
@@ -792,13 +792,13 @@ expect(response.headers.get("content-range")).toMatch(/^bytes 0-99\//);
 expect((await response.arrayBuffer()).byteLength).toBe(100);
 ```
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 Run: `bun test apps/server/test/media-routes.test.ts`
 
 Expected: FAIL because finalisation and media routes do not exist.
 
-- [ ] **Step 3: Implement staged finalisation**
+- [x] **Step 3: Implement staged finalisation**
 
 Copy the engine output to `staging/<job-id>/master.wav`, probe and validate it, generate 320 waveform peaks, encode MP3, create the track directory, then atomically rename completed files into place. Insert the track and transition the job to completed in one database transaction only after both files exist.
 
@@ -806,7 +806,7 @@ Use the engine metadata title when it is a non-empty string of at most 120 chara
 
 Store peaks as a compact JSON array in a new non-null `tracks.waveform_peaks_json` column.
 
-- [ ] **Step 4: Implement RFC 7233 single-range responses**
+- [x] **Step 4: Implement RFC 7233 single-range responses**
 
 Support full responses and one `bytes=start-end` range. Return:
 
@@ -817,7 +817,7 @@ Support full responses and one `bytes=start-end` range. Return:
 
 Resolve every file through `ManagedPaths.assertManaged`.
 
-- [ ] **Step 5: Verify milestone and commit**
+- [x] **Step 5: Verify milestone and commit**
 
 Run:
 

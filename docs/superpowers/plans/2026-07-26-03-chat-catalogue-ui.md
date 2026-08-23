@@ -97,7 +97,7 @@ playwright.config.ts
 - Produces: `renderProductionApp(options)`
 - Consumes `AppType` from `@music-creator/server/app` through `hc<AppType>`
 
-- [ ] **Step 1: Define deterministic web test helpers**
+- [x] **Step 1: Define deterministic web test helpers**
 
 ```ts
 export const conversationId = "018ff95e-0f1f-7ba0-a453-d92a96987d3d";
@@ -161,7 +161,7 @@ export function generationEvent(
 
 `renderApp(ui, options)` renders an isolated element with a memory router. `renderProductionApp(options)` builds the production route tree with a memory history and returns both Testing Library results and the router.
 
-- [ ] **Step 2: Write failing typed RPC client tests**
+- [x] **Step 2: Write failing typed RPC client tests**
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -195,21 +195,21 @@ describe("api client", () => {
 });
 ```
 
-- [ ] **Step 3: Run the test and verify the missing-module failure**
+- [x] **Step 3: Run the test and verify the missing-module failure**
 
 Run: `bun run --cwd apps/web test -- api-client.test.ts`
 
 Expected: FAIL because `@/api/client` does not exist.
 
-- [ ] **Step 4: Implement the Hono RPC client**
+- [x] **Step 4: Implement the Hono RPC client**
 
 Export `AppType` from the server's chained Hono route tree and construct the web client with `hc<AppType>`. Add typed calls for setup, conversations, references, generations, tracks, favourites, trash, restore, retry, and cancel. Convert non-success RPC responses into `ApiError` at the query layer.
 
-- [ ] **Step 5: Implement isolated QueryClient test rendering**
+- [x] **Step 5: Implement isolated QueryClient test rendering**
 
 `renderApp` must create a new `QueryClient` for every test with query and mutation retries disabled. Wrap children in `QueryClientProvider`, `PlaybackProvider`, Tooltip provider, and a memory router.
 
-- [ ] **Step 6: Verify and commit**
+- [x] **Step 6: Verify and commit**
 
 Run:
 
@@ -238,7 +238,7 @@ git commit -m "feat: add typed web API client"
 - Produces: `useConversationEvents(conversationId)`
 - Consumes: `GenerationEvent`
 
-- [ ] **Step 1: Write failing reducer tests**
+- [x] **Step 1: Write failing reducer tests**
 
 ```ts
 it("applies duplicate events only once", () => {
@@ -274,17 +274,17 @@ it("replaces progress with the completed track", () => {
 });
 ```
 
-- [ ] **Step 2: Run the reducer test and verify failure**
+- [x] **Step 2: Run the reducer test and verify failure**
 
 Run: `bun run --cwd apps/web test -- conversation-events.test.ts`
 
 Expected: FAIL because the reducer does not exist.
 
-- [ ] **Step 3: Implement deterministic event reduction**
+- [x] **Step 3: Implement deterministic event reduction**
 
 State must include `lastSequence`, message records, job summaries, track records, and connection state. Ignore any event whose sequence is less than or equal to `lastSequence`. Handle every event type from the contract in an exhaustive switch and use `assertNever` for compile-time coverage.
 
-- [ ] **Step 4: Implement EventSource lifecycle**
+- [x] **Step 4: Implement EventSource lifecycle**
 
 Open:
 
@@ -296,7 +296,7 @@ new EventSource(
 
 Register named event listeners, parse with `generationEventSchema`, and reconnect with backoff delays of 1, 2, 4, 8, then 15 seconds. Reset backoff after any valid event. Close the source when the conversation changes or the component unmounts.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -326,7 +326,7 @@ git commit -m "feat: stream conversation generation events"
 - Produces: `GenerationDraft`
 - Consumes: reference upload and generation API methods
 
-- [ ] **Step 1: Write failing composer behavior tests**
+- [x] **Step 1: Write failing composer behavior tests**
 
 ```tsx
 it("requires a sample in Inspired By mode", async () => {
@@ -366,13 +366,13 @@ it("hides lyrics for instrumentals and preserves song lyrics", async () => {
 
 Also test presets 1, 3, 5, and 10 minutes; custom 10 to 600 seconds; Remix source influence; file upload progress; and Cancel replacing Generate while a job is active.
 
-- [ ] **Step 2: Run the tests and verify failure**
+- [x] **Step 2: Run the tests and verify failure**
 
 Run: `bun run --cwd apps/web test -- generation-composer.test.tsx`
 
 Expected: FAIL because composer components do not exist.
 
-- [ ] **Step 3: Implement the simple composer**
+- [x] **Step 3: Implement the simple composer**
 
 Render:
 
@@ -388,7 +388,7 @@ Use one local `GenerationDraft` reducer so mode changes cannot leave invalid hid
 
 When `conversationId` is absent on the New track route, the first valid submission must create a conversation, derive a short title from the prompt, navigate to `/chat/:conversationId`, then upload the reference and enqueue generation. Do not create empty conversations merely by visiting `/`.
 
-- [ ] **Step 4: Implement explicit mode explanations**
+- [x] **Step 4: Implement explicit mode explanations**
 
 Copy:
 
@@ -398,11 +398,11 @@ Copy:
 
 Show the permission confirmation checkbox before the first reference upload: “I have permission to use this audio.”
 
-- [ ] **Step 5: Implement advanced controls in a sheet**
+- [x] **Step 5: Implement advanced controls in a sheet**
 
 Add BPM, key, time signature, language, lyrics mode, lyrics, seed, quality, model, and source influence. Use field-specific messages from Zod. Source influence appears only for Remix. Lyrics fields appear only for Song.
 
-- [ ] **Step 6: Verify and commit**
+- [x] **Step 6: Verify and commit**
 
 Run:
 
@@ -434,7 +434,7 @@ git commit -m "feat: build sample-aware generation composer"
 - Produces: recent conversation rail content
 - Consumes: conversation query, event stream, and composer
 
-- [ ] **Step 1: Write failing timeline tests**
+- [x] **Step 1: Write failing timeline tests**
 
 Assert:
 
@@ -446,17 +446,17 @@ Assert:
 - Refresh data and SSE events merge without duplicates.
 - Failures show cause, diagnostic ID, Retry, and Models links.
 
-- [ ] **Step 2: Run the test and verify failure**
+- [x] **Step 2: Run the test and verify failure**
 
 Run: `bun run --cwd apps/web test -- conversation-page.test.tsx`
 
 Expected: FAIL because the conversation page does not exist.
 
-- [ ] **Step 3: Implement conversation queries and timeline**
+- [x] **Step 3: Implement conversation queries and timeline**
 
 Use `queryOptions` with key `["conversation", conversationId]`. Seed the stream reducer from query data. Place the composer after the message list and keep it visible at the bottom without obscuring the latest message.
 
-- [ ] **Step 4: Implement stage copy**
+- [x] **Step 4: Implement stage copy**
 
 Use exact user-facing labels:
 
@@ -471,11 +471,11 @@ const stageCopy = {
 } as const;
 ```
 
-- [ ] **Step 5: Update the Studio rail**
+- [x] **Step 5: Update the Studio rail**
 
 Load recent conversations in the rail, show active state through `NavLink`, provide New track, Catalogue, Models, and Settings, and preserve the approved dimmer navigation hierarchy.
 
-- [ ] **Step 6: Verify and commit**
+- [x] **Step 6: Verify and commit**
 
 Run:
 
@@ -507,7 +507,7 @@ git commit -m "feat: build streamed music conversations"
 - Produces: `TrackCard`
 - Produces: `SignalRibbon`
 
-- [ ] **Step 1: Write failing playback-continuity tests**
+- [x] **Step 1: Write failing playback-continuity tests**
 
 ```tsx
 it("keeps the same audio element while routes change", async () => {
@@ -525,13 +525,13 @@ it("keeps the same audio element while routes change", async () => {
 
 Also test seek, volume, previous and next queue behavior, track replacement, download links, favourite mutation, and keyboard operation.
 
-- [ ] **Step 2: Run the tests and verify failure**
+- [x] **Step 2: Run the tests and verify failure**
 
 Run: `bun run --cwd apps/web test -- playback.test.tsx`
 
 Expected: FAIL because playback components do not exist.
 
-- [ ] **Step 3: Implement one provider-owned Audio element**
+- [x] **Step 3: Implement one provider-owned Audio element**
 
 The provider owns one `HTMLAudioElement`, current track, queue, current time, duration, volume, and play state. It exposes:
 
@@ -552,15 +552,15 @@ type PlaybackContextValue = {
 };
 ```
 
-- [ ] **Step 4: Implement the signal ribbon**
+- [x] **Step 4: Implement the signal ribbon**
 
 Render server-provided peaks as an SVG with one rounded vertical line per peak. Split played and unplayed segments using an SVG clip path. The waveform is a seek control with an accessible slider label and current time text; it is never the only time indicator.
 
-- [ ] **Step 5: Implement track actions**
+- [x] **Step 5: Implement track actions**
 
 Track cards include Play, Favourite, Download WAV, Download MP3, Open in catalogue, Create variation, Continue in this style, and Remix this track. The last three prefill a new generation draft rather than submitting immediately.
 
-- [ ] **Step 6: Verify and commit**
+- [x] **Step 6: Verify and commit**
 
 Run:
 
@@ -591,7 +591,7 @@ git commit -m "feat: add persistent music playback"
 - Produces routes `/catalogue`, `/catalogue/:trackId`, and `/catalogue/trash`
 - Consumes paginated track queries and track mutations
 
-- [ ] **Step 1: Write failing filter and trash tests**
+- [x] **Step 1: Write failing filter and trash tests**
 
 Assert that:
 
@@ -603,25 +603,25 @@ Assert that:
 - Restore returns it to the catalogue.
 - Permanent delete requires a second explicit confirmation.
 
-- [ ] **Step 2: Run the tests and verify failure**
+- [x] **Step 2: Run the tests and verify failure**
 
 Run: `bun run --cwd apps/web test -- catalogue.test.tsx`
 
 Expected: FAIL because catalogue components do not exist.
 
-- [ ] **Step 3: Implement URL-driven catalogue queries**
+- [x] **Step 3: Implement URL-driven catalogue queries**
 
 Build query parameters from `useSearchParams`. Use a stable `queryKeys.tracks(filters)` key. Preserve filter state on track detail navigation and back.
 
-- [ ] **Step 4: Implement track detail**
+- [x] **Step 4: Implement track detail**
 
 Show the waveform, playback, prompt, blueprint, model, seed, settings, source relationship, conversation link, attempts, formats, sizes, created time, and last played time. Use a sheet on desktop and full-screen sheet on narrow screens.
 
-- [ ] **Step 5: Implement trash mutations**
+- [x] **Step 5: Implement trash mutations**
 
 Invalidate active catalogue, trash, and track-detail queries after delete, restore, or permanent deletion. Remove a permanently deleted current track from the playback queue and stop it if it is playing.
 
-- [ ] **Step 6: Verify and commit**
+- [x] **Step 6: Verify and commit**
 
 Run:
 
@@ -654,15 +654,15 @@ git commit -m "feat: build searchable music catalogue"
 - Produces model install, startup, benchmark, and storage-management UI
 - Produces browser-level v1 journey coverage
 
-- [ ] **Step 1: Write failing model-page tests**
+- [x] **Step 1: Write failing model-page tests**
 
 Assert prerequisite results, upstream source and licence display, install progress, start action, selected model, MPS status, benchmark result, model fallback recommendation, free disk, model bytes, and media-library bytes.
 
-- [ ] **Step 2: Implement Models and Settings pages**
+- [x] **Step 2: Implement Models and Settings pages**
 
 Models must never imply a model is ready until health succeeds. Settings must show the data directory, total library size, runtime logs location, and cleanup actions. Destructive cleanup requires explicit confirmation and shows exactly which categories will be removed.
 
-- [ ] **Step 3: Add Playwright configuration and fake-engine web server**
+- [x] **Step 3: Add Playwright configuration and fake-engine web server**
 
 Configure Playwright to start:
 
@@ -672,7 +672,7 @@ MUSIC_CREATOR_ENGINE=fake bun run dev
 
 Use one Chromium project for desktop and one WebKit project with a mobile viewport. Keep generated test data under a per-run temporary data directory.
 
-- [ ] **Step 4: Write the complete generation journey**
+- [x] **Step 4: Write the complete generation journey**
 
 The test must:
 
@@ -685,11 +685,11 @@ The test must:
 7. Play and seek the result.
 8. Open it in catalogue.
 
-- [ ] **Step 5: Write catalogue and responsive journeys**
+- [x] **Step 5: Write catalogue and responsive journeys**
 
 Catalogue journey covers search, favourite, filter, detail, trash, restore, WAV download, and MP3 download. Responsive journey covers rail drawer, full-height generation sheet, compact player, and keyboard focus.
 
-- [ ] **Step 6: Verify milestone and commit**
+- [x] **Step 6: Verify milestone and commit**
 
 Run:
 

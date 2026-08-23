@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Audit (2026-08-23):** Codebase audit confirmed all four milestones implemented; checkboxes below reflect that audit. Known deviations from plan detail: ACE-Step conditioning sends multipart audio uploads instead of path fields, engine cancellation reports unsupported, the Studio rail is resizable with a 272px default, and client-side validation is hand-written rather than Zod. The real MPS smoke test ran successfully on 2026-08-17 (see `data/logs/mps-smoke-*.json`).
+
 **Goal:** Deliver the approved local-first music creator as four independently reviewable, working milestones.
 
 **Architecture:** A React Studio rail client talks only to a Bun and Hono product API. Bun owns SQLite, media, durable jobs, and streaming, while the official ACE-Step 1.5 REST worker performs local music inference through Apple MPS.
@@ -22,19 +24,19 @@
 
 ## Execution Order
 
-- [ ] **Milestone 1: Foundation**
+- [x] **Milestone 1: Foundation**
 
   Execute [2026-07-26-01-foundation.md](./2026-07-26-01-foundation.md). The result is a typed Bun workspace, migrated SQLite database, tested health API, and responsive dark Studio rail.
 
-- [ ] **Milestone 2: Generation runtime**
+- [x] **Milestone 2: Generation runtime**
 
   Execute [2026-07-26-02-generation-runtime.md](./2026-07-26-02-generation-runtime.md). The result is local reference handling, pinned ACE-Step installation, semantic engine mapping, durable jobs, replayable SSE, and seekable WAV and MP3 media.
 
-- [ ] **Milestone 3: Chat and catalogue**
+- [x] **Milestone 3: Chat and catalogue**
 
   Execute [2026-07-26-03-chat-catalogue-ui.md](./2026-07-26-03-chat-catalogue-ui.md). The result is the full sample-conditioned chat workflow, global player, searchable catalogue, Models, Settings, and fake-engine browser journeys.
 
-- [ ] **Milestone 4: Hardening and local release**
+- [x] **Milestone 4: Hardening and local release**
 
   Execute [2026-07-26-04-hardening-and-release.md](./2026-07-26-04-hardening-and-release.md). The result is hardened recovery, storage safety, accessibility, local documentation, complete automated verification, and two real MPS smoke renders.
 
